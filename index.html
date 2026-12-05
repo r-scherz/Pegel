@@ -1,1 +1,509 @@
-PLACEHOLDER
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1115">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Pegel">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<title>Pegel – Trinktagebuch</title>
+<style>
+:root{
+  --bg:#0f1115;--card:#181b22;--card2:#20242d;--line:#2a2f3a;--text:#e9ecf1;--muted:#8b93a3;
+  --accent:#f5b83d;--ok:#3ecf8e;--warn:#f5a524;--bad:#ef5b5b;--free:#4aa3ff;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:16px}
+body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+header{position:sticky;top:0;z-index:5;background:rgba(15,17,21,.92);backdrop-filter:blur(8px);padding:calc(12px + env(safe-area-inset-top)) 16px 10px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between}
+header h1{margin:0;font-size:20px;letter-spacing:.5px}
+header h1 span{color:var(--accent)}
+main{max-width:640px;margin:0 auto;padding:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:12px}
+.card h2{margin:0 0 10px;font-size:15px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.6px}
+.row{display:flex;align-items:center;gap:10px}
+.between{justify-content:space-between}
+.muted{color:var(--muted)}
+.small{font-size:13px}
+button{font:inherit;color:inherit;background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:10px 14px;cursor:pointer}
+button:active{transform:scale(.97)}
+button.primary{background:var(--accent);color:#1a1300;border-color:var(--accent);font-weight:700}
+button.danger{color:var(--bad)}
+button.icon{padding:8px 12px;font-size:18px;line-height:1}
+input,textarea,select{font:inherit;color:var(--text);background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:10px;width:100%}
+textarea{min-height:90px;resize:vertical}
+label{font-size:13px;color:var(--muted);display:block;margin:8px 0 4px}
+.datenav{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.datenav .d{text-align:center;flex:1}
+.datenav .d b{display:block;font-size:18px}
+.big{font-size:44px;font-weight:800;line-height:1}
+.status{display:inline-block;padding:4px 10px;border-radius:999px;font-size:13px;font-weight:600;white-space:nowrap}
+.s-ok{background:rgba(62,207,142,.15);color:var(--ok)}
+.s-bad{background:rgba(239,91,91,.15);color:var(--bad)}
+.s-free{background:rgba(74,163,255,.15);color:var(--free)}
+.s-none{background:var(--card2);color:var(--muted)}
+.s-warn{background:rgba(245,165,36,.15);color:var(--warn)}
+.bar{height:10px;background:var(--card2);border-radius:99px;overflow:hidden;margin-top:10px}
+.bar>div{height:100%;background:var(--ok);transition:width .3s}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px}
+.drinkbtn{display:flex;flex-direction:column;align-items:center;gap:2px;padding:12px 6px;border-radius:14px}
+.drinkbtn .e{font-size:28px}
+.drinkbtn .n{font-size:13px;font-weight:600;text-align:center}
+.drinkbtn .m{font-size:11px;color:var(--muted)}
+.drinkbtn.notallowed{opacity:.55;border-style:dashed}
+.entry{display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line)}
+.entry:last-child{border-bottom:0}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}
+.cal .h{text-align:center;font-size:12px;color:var(--muted);padding:4px 0}
+.cal .c{aspect-ratio:1;border-radius:10px;background:var(--card2);display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:13px;cursor:pointer;border:2px solid transparent;position:relative}
+.cal .c .num{font-size:11px;font-weight:700;margin-top:2px}
+.cal .c.empty{background:transparent;cursor:default}
+.cal .c.today{border-color:var(--accent)}
+.cal .c.future{opacity:.4}
+.cal .c.ok{background:rgba(62,207,142,.22)}
+.cal .c.bad{background:rgba(239,91,91,.28)}
+.cal .c.free{background:rgba(74,163,255,.22)}
+.cal .c.neutral{background:rgba(245,165,36,.22)}
+.cal .c .dot{position:absolute;top:4px;right:5px;width:5px;height:5px;border-radius:50%;background:var(--text);opacity:.7}
+.legend{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px;font-size:12px;color:var(--muted)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+.goalday{border-bottom:1px solid var(--line);padding:12px 0}
+.goalday:last-child{border-bottom:0}
+.seg{display:flex;background:var(--card2);border-radius:10px;padding:3px;gap:3px}
+.seg button{flex:1;border:0;background:transparent;padding:7px 4px;font-size:13px;border-radius:8px}
+.seg button.on{background:var(--accent);color:#1a1300;font-weight:700}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chip{padding:6px 10px;border-radius:999px;font-size:13px;border:1px solid var(--line);background:var(--card2)}
+.chip.on{background:rgba(245,184,61,.18);border-color:var(--accent);color:var(--accent)}
+.stepper{display:flex;align-items:center;gap:8px}
+.stepper b{min-width:28px;text-align:center;font-size:18px}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.stat{background:var(--card2);border-radius:12px;padding:12px}
+.stat b{display:block;font-size:24px}
+.stat span{font-size:12px;color:var(--muted)}
+.chart{display:flex;align-items:flex-end;gap:4px;height:120px;margin-top:8px}
+.chart .col{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%}
+.chart .col div{width:100%;border-radius:4px 4px 0 0;min-height:2px;background:var(--card2)}
+.chart .col span{font-size:10px;color:var(--muted);margin-top:4px}
+nav{position:fixed;bottom:0;left:0;right:0;background:rgba(18,20,26,.97);border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom);z-index:10}
+nav button{flex:1;background:none;border:0;border-radius:0;padding:10px 2px 8px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;color:var(--muted)}
+nav button .i{font-size:22px}
+nav button.on{color:var(--accent)}
+.hidden{display:none!important}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;justify-content:center;z-index:20}
+.modal .sheet{background:var(--card);width:100%;max-width:640px;border-radius:20px 20px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));max-height:90vh;overflow:auto}
+.toast{position:fixed;left:50%;bottom:calc(90px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--card2);border:1px solid var(--line);padding:10px 16px;border-radius:12px;font-size:14px;z-index:30;transition:opacity .3s}
+</style>
+</head>
+<body>
+<header>
+  <h1>🍺 <span>Pegel</span></h1>
+  <span class="small muted" id="hdrInfo"></span>
+</header>
+
+<main>
+  <!-- HEUTE -->
+  <section id="v-heute">
+    <div class="card">
+      <div class="datenav">
+        <button class="icon" id="prevDay">‹</button>
+        <div class="d"><b id="dayTitle"></b><span class="small muted" id="daySub"></span></div>
+        <button class="icon" id="nextDay">›</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row between">
+        <div>
+          <div class="big" id="dayCount">0</div>
+          <div class="small muted" id="dayGrams"></div>
+        </div>
+        <div style="text-align:right">
+          <div id="dayStatus"></div>
+          <div class="small muted" id="dayGoalText" style="margin-top:6px"></div>
+        </div>
+      </div>
+      <div class="bar" id="dayBarWrap"><div id="dayBar"></div></div>
+    </div>
+
+    <div class="card">
+      <h2>Getränk hinzufügen</h2>
+      <div class="grid" id="drinkGrid"></div>
+    </div>
+
+    <div class="card">
+      <h2>Getrunken</h2>
+      <div id="entryList"></div>
+    </div>
+
+    <div class="card">
+      <h2>Notiz</h2>
+      <textarea id="dayNote" placeholder="Anlass, wie hast du dich gefühlt, warum mehr/weniger als geplant …"></textarea>
+      <label>Stimmung / Gefühl am nächsten Tag</label>
+      <div class="chips" id="moodChips"></div>
+    </div>
+  </section>
+
+  <!-- KALENDER -->
+  <section id="v-kalender" class="hidden">
+    <div class="card">
+      <div class="datenav">
+        <button class="icon" id="prevMonth">‹</button>
+        <div class="d"><b id="monthTitle"></b><span class="small muted" id="monthSub"></span></div>
+        <button class="icon" id="nextMonth">›</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="cal" id="cal"></div>
+      <div class="legend">
+        <span><i style="background:rgba(74,163,255,.5)"></i>Alkoholfrei</span>
+        <span><i style="background:rgba(62,207,142,.5)"></i>Ziel eingehalten</span>
+        <span><i style="background:rgba(239,91,91,.6)"></i>Ziel überschritten</span>
+        <span><i style="background:rgba(245,165,36,.5)"></i>Getrunken, kein Ziel</span>
+        <span>• = Notiz</span>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Monat</h2>
+      <div class="stats" id="monthStats"></div>
+    </div>
+  </section>
+
+  <!-- ZIELE -->
+  <section id="v-ziele" class="hidden">
+    <div class="card">
+      <h2>Trinkziele pro Wochentag</h2>
+      <p class="small muted" style="margin-top:0">Lege für jeden Tag fest: kein Ziel, alkoholfrei oder eine Höchstmenge – und welche Getränke an dem Tag erlaubt sind (nichts ausgewählt = alle erlaubt).</p>
+      <div id="goalList"></div>
+    </div>
+    <div class="card">
+      <h2>Wochenziel (optional)</h2>
+      <label>Maximal Getränke pro Woche (leer = kein Limit)</label>
+      <input type="number" min="0" id="weekMax" placeholder="z. B. 7">
+      <label>Mindestens alkoholfreie Tage pro Woche</label>
+      <input type="number" min="0" max="7" id="weekFree" placeholder="z. B. 4">
+    </div>
+  </section>
+
+  <!-- STATISTIK -->
+  <section id="v-stats" class="hidden">
+    <div class="card">
+      <h2>Diese Woche</h2>
+      <div class="stats" id="weekStats"></div>
+    </div>
+    <div class="card">
+      <h2>Letzte 14 Tage</h2>
+      <div class="chart" id="chart14"></div>
+    </div>
+    <div class="card">
+      <h2>Getränke (letzte 30 Tage)</h2>
+      <div id="byType"></div>
+    </div>
+    <div class="card">
+      <h2>Gesamt</h2>
+      <div class="stats" id="allStats"></div>
+    </div>
+  </section>
+
+  <!-- MEHR -->
+  <section id="v-mehr" class="hidden">
+    <div class="card">
+      <div class="row between"><h2 style="margin:0">Meine Getränke</h2><button id="addDrinkBtn">+ Neu</button></div>
+      <div id="drinkAdmin" style="margin-top:10px"></div>
+    </div>
+    <div class="card">
+      <h2>Datensicherung</h2>
+      <p class="small muted" style="margin-top:0">Alle Daten bleiben nur auf diesem Gerät (im Browser). Mach ab und zu ein Backup – z. B. bevor du den Browser-Verlauf löschst oder das Gerät wechselst.</p>
+      <div class="row" style="flex-wrap:wrap">
+        <button id="exportBtn">⬇️ Backup exportieren</button>
+        <button id="importBtn">⬆️ Backup importieren</button>
+        <input type="file" id="importFile" accept="application/json" class="hidden">
+      </div>
+    </div>
+    <div class="card">
+      <h2>Info</h2>
+      <p class="small muted" style="margin:0">Reiner Alkohol = ml × Vol.-% × 0,8 g/ml. Ein „Standardglas“ entspricht in Österreich etwa 20 g Alkohol (≈ 0,5 l Bier oder ¼ l Wein).</p>
+      <p class="small muted">Am iPhone: in Safari öffnen → Teilen → „Zum Home-Bildschirm“, dann läuft Pegel wie eine App.</p>
+      <button class="danger" id="resetBtn">Alle Daten löschen</button>
+    </div>
+  </section>
+</main>
+
+<nav>
+  <button data-v="heute" class="on"><span class="i">📝</span>Heute</button>
+  <button data-v="kalender"><span class="i">📅</span>Kalender</button>
+  <button data-v="ziele"><span class="i">🎯</span>Ziele</button>
+  <button data-v="stats"><span class="i">📊</span>Statistik</button>
+  <button data-v="mehr"><span class="i">⚙️</span>Mehr</button>
+</nav>
+
+<div class="modal hidden" id="modal"><div class="sheet" id="sheet"></div></div>
+
+<script>
+// ---------- Daten ----------
+const KEY='pegel.v1';
+const WD=['Mo','Di','Mi','Do','Fr','Sa','So'];
+const WDL=['Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag','Sonntag'];
+const MON=['Jänner','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
+const MOODS=['😀 Top','🙂 Gut','😐 Okay','🥴 Verkatert','😴 Müde'];
+const DEFAULT_DRINKS=[
+  {id:'bier05',name:'Bier (Krügerl)',emoji:'🍺',ml:500,vol:5},
+  {id:'bier033',name:'Bier (Seidl)',emoji:'🍺',ml:330,vol:5},
+  {id:'radler',name:'Radler',emoji:'🍋',ml:500,vol:2.5},
+  {id:'wein',name:'Wein (Achterl)',emoji:'🍷',ml:125,vol:12},
+  {id:'spritzer',name:'Spritzer',emoji:'🥂',ml:250,vol:6},
+  {id:'sekt',name:'Sekt / Prosecco',emoji:'🍾',ml:100,vol:11},
+  {id:'schnaps',name:'Schnaps (2 cl)',emoji:'🥃',ml:20,vol:38},
+  {id:'longdrink',name:'Longdrink',emoji:'🍹',ml:300,vol:7},
+  {id:'cocktail',name:'Cocktail',emoji:'🍸',ml:200,vol:12},
+  {id:'cider',name:'Cider',emoji:'🍏',ml:330,vol:4.5}
+];
+function defaultState(){
+  const goals={};for(let i=0;i<7;i++)goals[i]={mode:'none',max:2,types:[]};
+  return {drinks:JSON.parse(JSON.stringify(DEFAULT_DRINKS)),log:{},goals,week:{max:null,free:null}};
+}
+let S;
+try{S=JSON.parse(localStorage.getItem(KEY))||defaultState()}catch(e){S=defaultState()}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('Speichern nicht möglich')}}
+
+// ---------- Datum ----------
+const pad=n=>String(n).padStart(2,'0');
+const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const parse=s=>{const[a,b,c]=s.split('-').map(Number);return new Date(a,b-1,c)};
+const wdIdx=d=>(d.getDay()+6)%7;
+const addDays=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x};
+const todayStr=()=>ymd(new Date());
+let curDay=todayStr();
+let curMonth=new Date();curMonth.setDate(1);
+
+// ---------- Berechnung ----------
+const drinkById=id=>S.drinks.find(d=>d.id===id)||{id,name:'Gelöscht',emoji:'❔',ml:0,vol:0};
+const grams=d=>d.ml*d.vol/100*0.8;
+function day(ds){return S.log[ds]||{entries:[],note:'',mood:null}}
+function dayCount(ds){return day(ds).entries.length}
+function dayGrams(ds){return day(ds).entries.reduce((s,e)=>s+grams(drinkById(e.drinkId)),0)}
+function goalFor(ds){return S.goals[wdIdx(parse(ds))]}
+function evalDay(ds){
+  const g=goalFor(ds),en=day(ds).entries,n=en.length;
+  if(g.mode==='free')return n===0?'free':'bad';
+  if(g.mode==='max'){
+    if(n===0)return 'free';
+    const wrongType=g.types.length&&en.some(e=>!g.types.includes(e.drinkId));
+    return (n<=g.max&&!wrongType)?'ok':'bad';
+  }
+  return n===0?'free':'neutral';
+}
+function goalText(g){
+  if(g.mode==='free')return 'Ziel: alkoholfrei';
+  if(g.mode==='max'){
+    const t=g.types.length?g.types.map(id=>drinkById(id).name).join(', '):'alle Getränke';
+    return `Ziel: max. ${g.max} · ${t}`;
+  }
+  return 'Kein Ziel festgelegt';
+}
+const fmtG=g=>(Math.round(g*10)/10).toLocaleString('de-AT')+' g Alkohol';
+const fmtStd=g=>(Math.round(g/20*10)/10).toLocaleString('de-AT');
+
+// ---------- UI-Helfer ----------
+const $=id=>document.getElementById(id);
+function toast(t){const el=document.createElement('div');el.className='toast';el.textContent=t;document.body.appendChild(el);setTimeout(()=>{el.style.opacity=0;setTimeout(()=>el.remove(),300)},1600)}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function statusBadge(st){
+  return {ok:'<span class="status s-ok">✓ Ziel eingehalten</span>',bad:'<span class="status s-bad">✗ Ziel überschritten</span>',free:'<span class="status s-free">💧 Alkoholfrei</span>',neutral:'<span class="status s-warn">Kein Ziel</span>'}[st];
+}
+
+// ---------- Ansicht: Heute ----------
+function renderDay(){
+  const d=parse(curDay),t=todayStr();
+  const diff=Math.round((parse(t)-d)/864e5);
+  $('dayTitle').textContent=diff===0?'Heute':diff===1?'Gestern':diff===-1?'Morgen':WDL[wdIdx(d)];
+  $('daySub').textContent=`${WDL[wdIdx(d)]}, ${d.getDate()}. ${MON[d.getMonth()]} ${d.getFullYear()}`;
+  $('nextDay').disabled=curDay>=t;$('nextDay').style.opacity=curDay>=t?.3:1;
+  const n=dayCount(curDay),g=goalFor(curDay),gr=dayGrams(curDay),st=evalDay(curDay);
+  $('dayCount').textContent=n;
+  $('dayGrams').textContent=`${n===1?'Getränk':'Getränke'} · ${fmtG(gr)} · ${fmtStd(gr)} Standardgläser`;
+  $('dayStatus').innerHTML=statusBadge(st);
+  $('dayGoalText').textContent=goalText(g);
+  const bw=$('dayBarWrap'),b=$('dayBar');
+  if(g.mode==='max'){bw.classList.remove('hidden');const p=Math.min(100,n/Math.max(g.max,1)*100);b.style.width=(g.max===0&&n>0?100:p)+'%';b.style.background=st==='bad'?'var(--bad)':(n>=g.max?'var(--warn)':'var(--ok)')}
+  else if(g.mode==='free'){bw.classList.remove('hidden');b.style.width=n?'100%':'0';b.style.background='var(--bad)'}
+  else bw.classList.add('hidden');
+  // Getränke-Buttons
+  $('drinkGrid').innerHTML=S.drinks.map(dr=>{
+    const na=(g.mode==='max'&&g.types.length&&!g.types.includes(dr.id))||g.mode==='free';
+    return `<button class="drinkbtn${na?' notallowed':''}" data-add="${dr.id}"><span class="e">${esc(dr.emoji)}</span><span class="n">${esc(dr.name)}</span><span class="m">${dr.ml} ml · ${dr.vol}%</span></button>`;
+  }).join('');
+  // Einträge
+  const en=day(curDay).entries;
+  $('entryList').innerHTML=en.length?en.map((e,i)=>{const dr=drinkById(e.drinkId);return `<div class="entry"><span>${esc(dr.emoji)} ${esc(dr.name)} <span class="small muted">· ${e.time||''}</span></span><button class="icon danger" data-del="${i}">✕</button></div>`}).join(''):'<div class="muted small">Noch nichts eingetragen.</div>';
+  $('dayNote').value=day(curDay).note||'';
+  $('moodChips').innerHTML=MOODS.map(m=>`<button class="chip${day(curDay).mood===m?' on':''}" data-mood="${esc(m)}">${m}</button>`).join('');
+  renderHeader();
+}
+function ensureDay(ds){if(!S.log[ds])S.log[ds]={entries:[],note:'',mood:null};return S.log[ds]}
+function cleanDay(ds){const x=S.log[ds];if(x&&!x.entries.length&&!x.note&&!x.mood)delete S.log[ds]}
+$('drinkGrid').addEventListener('click',e=>{
+  const b=e.target.closest('[data-add]');if(!b)return;
+  const now=new Date();ensureDay(curDay).entries.push({drinkId:b.dataset.add,time:curDay===todayStr()?pad(now.getHours())+':'+pad(now.getMinutes()):''});
+  save();renderDay();
+  const st=evalDay(curDay);if(st==='bad')toast('⚠️ Damit liegst du über deinem Ziel');else toast('+1 '+drinkById(b.dataset.add).name);
+});
+$('entryList').addEventListener('click',e=>{const b=e.target.closest('[data-del]');if(!b)return;day(curDay).entries.splice(+b.dataset.del,1);cleanDay(curDay);save();renderDay()});
+$('dayNote').addEventListener('input',e=>{ensureDay(curDay).note=e.target.value;cleanDay(curDay);save()});
+$('moodChips').addEventListener('click',e=>{const b=e.target.closest('[data-mood]');if(!b)return;const d=ensureDay(curDay);d.mood=d.mood===b.dataset.mood?null:b.dataset.mood;cleanDay(curDay);save();renderDay()});
+$('prevDay').onclick=()=>{curDay=ymd(addDays(parse(curDay),-1));renderDay()};
+$('nextDay').onclick=()=>{if(curDay<todayStr()){curDay=ymd(addDays(parse(curDay),1));renderDay()}};
+
+// ---------- Ansicht: Kalender ----------
+function renderCal(){
+  const y=curMonth.getFullYear(),m=curMonth.getMonth();
+  $('monthTitle').textContent=MON[m]+' '+y;
+  const first=new Date(y,m,1),days=new Date(y,m+1,0).getDate(),off=wdIdx(first),t=todayStr();
+  let h=WD.map(w=>`<div class="h">${w}</div>`).join('');
+  for(let i=0;i<off;i++)h+='<div class="c empty"></div>';
+  let tot=0,gr=0,free=0,ok=0,bad=0,past=0;
+  for(let d=1;d<=days;d++){
+    const ds=ymd(new Date(y,m,d)),fut=ds>t,n=dayCount(ds);
+    let cls='c';if(ds===t)cls+=' today';
+    if(fut)cls+=' future';else{const st=evalDay(ds);cls+=' '+st;past++;tot+=n;gr+=dayGrams(ds);if(n===0)free++;if(st==='ok'||(st==='free'&&goalFor(ds).mode!=='none'))ok++;if(st==='bad')bad++}
+    const note=day(ds).note?'<span class="dot"></span>':'';
+    h+=`<div class="${cls}" data-day="${ds}">${note}${d}${!fut&&n?`<span class="num">${n}</span>`:''}</div>`;
+  }
+  $('cal').innerHTML=h;
+  $('monthSub').textContent=past?`${tot} Getränke · ${free} alkoholfreie Tage`:'';
+  $('monthStats').innerHTML=`<div class="stat"><b>${tot}</b><span>Getränke</span></div><div class="stat"><b>${fmtStd(gr)}</b><span>Standardgläser (${Math.round(gr)} g)</span></div><div class="stat"><b>${free}/${past}</b><span>Alkoholfreie Tage</span></div><div class="stat"><b>${ok}</b><span>Ziel eingehalten · ${bad}× überschritten</span></div>`;
+}
+$('cal').addEventListener('click',e=>{const c=e.target.closest('[data-day]');if(!c||c.classList.contains('future'))return;curDay=c.dataset.day;show('heute')});
+$('prevMonth').onclick=()=>{curMonth.setMonth(curMonth.getMonth()-1);renderCal()};
+$('nextMonth').onclick=()=>{curMonth.setMonth(curMonth.getMonth()+1);renderCal()};
+
+// ---------- Ansicht: Ziele ----------
+function renderGoals(){
+  $('goalList').innerHTML=WDL.map((w,i)=>{
+    const g=S.goals[i];
+    return `<div class="goalday" data-wd="${i}">
+      <div class="row between" style="margin-bottom:8px"><b>${w}</b><span class="small muted">${goalText(g).replace('Ziel: ','')}</span></div>
+      <div class="seg">
+        <button data-mode="none" class="${g.mode==='none'?'on':''}">Kein Ziel</button>
+        <button data-mode="free" class="${g.mode==='free'?'on':''}">Alkoholfrei</button>
+        <button data-mode="max" class="${g.mode==='max'?'on':''}">Höchstmenge</button>
+      </div>
+      ${g.mode==='max'?`
+        <div class="row between" style="margin-top:10px"><span class="small muted">Maximal Getränke</span>
+          <div class="stepper"><button class="icon" data-step="-1">−</button><b>${g.max}</b><button class="icon" data-step="1">+</button></div></div>
+        <div class="small muted" style="margin-top:8px">Erlaubte Getränke ${g.types.length?'':'(alle)'}</div>
+        <div class="chips">${S.drinks.map(d=>`<button class="chip${g.types.includes(d.id)?' on':''}" data-type="${d.id}">${esc(d.emoji)} ${esc(d.name)}</button>`).join('')}</div>`:''}
+    </div>`}).join('');
+  $('weekMax').value=S.week.max??'';$('weekFree').value=S.week.free??'';
+}
+$('goalList').addEventListener('click',e=>{
+  const wrap=e.target.closest('[data-wd]');if(!wrap)return;const g=S.goals[wrap.dataset.wd];
+  const mb=e.target.closest('[data-mode]'),sb=e.target.closest('[data-step]'),tb=e.target.closest('[data-type]');
+  if(mb)g.mode=mb.dataset.mode;
+  else if(sb)g.max=Math.max(0,Math.min(30,g.max+ +sb.dataset.step));
+  else if(tb){const id=tb.dataset.type;g.types=g.types.includes(id)?g.types.filter(x=>x!==id):[...g.types,id]}
+  else return;
+  save();renderGoals();
+});
+$('weekMax').oninput=e=>{S.week.max=e.target.value===''?null:+e.target.value;save()};
+$('weekFree').oninput=e=>{S.week.free=e.target.value===''?null:+e.target.value;save()};
+
+// ---------- Ansicht: Statistik ----------
+function weekRange(){const t=new Date();const mon=addDays(t,-wdIdx(t));return [...Array(7)].map((_,i)=>ymd(addDays(mon,i)))}
+function streak(){
+  // aufeinanderfolgende Tage mit eingehaltenem Ziel bzw. alkoholfrei (bis gestern; heute zählt mit, wenn eingehalten)
+  let d=new Date(),n=0;
+  const st0=evalDay(ymd(d));if(st0==='bad'||st0==='neutral')d=addDays(d,-1);
+  const firstLog=Object.keys(S.log).sort()[0];
+  for(let i=0;i<3650;i++){const ds=ymd(d);if(firstLog&&ds<firstLog)break;if(!firstLog)break;const st=evalDay(ds);if(st==='ok'||st==='free'){n++;d=addDays(d,-1)}else break}
+  return n;
+}
+function renderStats(){
+  const t=todayStr(),wk=weekRange().filter(d=>d<=t);
+  const wTot=wk.reduce((s,d)=>s+dayCount(d),0),wGr=wk.reduce((s,d)=>s+dayGrams(d),0),wFree=wk.filter(d=>!dayCount(d)).length;
+  const wOk=wk.filter(d=>['ok'].includes(evalDay(d))||(evalDay(d)==='free'&&goalFor(d).mode!=='none')).length;
+  let wkMaxTxt='';if(S.week.max!=null)wkMaxTxt=` / ${S.week.max}`;
+  let freeTxt='';if(S.week.free!=null)freeTxt=` (Ziel ${S.week.free})`;
+  const overWeek=S.week.max!=null&&wTot>S.week.max;
+  $('weekStats').innerHTML=`<div class="stat"><b style="color:${overWeek?'var(--bad)':'inherit'}">${wTot}${wkMaxTxt}</b><span>Getränke</span></div><div class="stat"><b>${fmtStd(wGr)}</b><span>Standardgläser</span></div><div class="stat"><b>${wFree}</b><span>Alkoholfreie Tage${freeTxt}</span></div><div class="stat"><b>${wOk}/${wk.length}</b><span>Tagesziel eingehalten</span></div>`;
+  // 14 Tage
+  const days=[...Array(14)].map((_,i)=>ymd(addDays(new Date(),i-13)));
+  const mx=Math.max(1,...days.map(dayCount));
+  const col={ok:'var(--ok)',bad:'var(--bad)',free:'var(--free)',neutral:'var(--warn)'};
+  $('chart14').innerHTML=days.map(d=>{const n=dayCount(d);return `<div class="col" title="${d}: ${n}"><div style="height:${n/mx*100}%;background:${n?col[evalDay(d)]:'var(--card2)'}"></div><span>${WD[wdIdx(parse(d))][0]}</span></div>`}).join('');
+  // nach Typ
+  const cnt={};for(let i=0;i<30;i++){const ds=ymd(addDays(new Date(),-i));day(ds).entries.forEach(e=>cnt[e.drinkId]=(cnt[e.drinkId]||0)+1)}
+  const arr=Object.entries(cnt).sort((a,b)=>b[1]-a[1]),top=arr.length?arr[0][1]:1;
+  $('byType').innerHTML=arr.length?arr.map(([id,n])=>{const d=drinkById(id);return `<div style="margin:8px 0"><div class="row between small"><span>${esc(d.emoji)} ${esc(d.name)}</span><b>${n}×</b></div><div class="bar" style="margin-top:4px"><div style="width:${n/top*100}%;background:var(--accent)"></div></div></div>`}).join(''):'<div class="small muted">Noch keine Daten.</div>';
+  // gesamt
+  const all=Object.keys(S.log);const tot=all.reduce((s,d)=>s+dayCount(d),0);
+  const first=all.sort()[0];const since=first?Math.round((parse(t)-parse(first))/864e5)+1:0;
+  const freeAll=first?[...Array(since)].filter((_,i)=>!dayCount(ymd(addDays(parse(first),i)))).length:0;
+  $('allStats').innerHTML=`<div class="stat"><b>${streak()}</b><span>Tage in Folge im Ziel 🔥</span></div><div class="stat"><b>${tot}</b><span>Getränke gesamt</span></div><div class="stat"><b>${freeAll}/${since}</b><span>Alkoholfreie Tage seit Start</span></div><div class="stat"><b>${since?(tot/since*7).toLocaleString('de-AT',{maximumFractionDigits:1}):0}</b><span>Ø Getränke pro Woche</span></div>`;
+}
+
+// ---------- Ansicht: Mehr ----------
+function renderAdmin(){
+  $('drinkAdmin').innerHTML=S.drinks.map(d=>`<div class="entry"><span>${esc(d.emoji)} ${esc(d.name)} <span class="small muted">· ${d.ml} ml · ${d.vol}% · ${Math.round(grams(d)*10)/10} g</span></span><button class="icon" data-edit="${d.id}">✎</button></div>`).join('');
+}
+function drinkForm(d){
+  const isNew=!d;d=d||{id:'d'+Date.now(),name:'',emoji:'🍺',ml:500,vol:5};
+  $('sheet').innerHTML=`<h2 style="margin-top:0">${isNew?'Neues Getränk':'Getränk bearbeiten'}</h2>
+    <label>Name</label><input id="fName" value="${esc(d.name)}" placeholder="z. B. Weißbier">
+    <label>Emoji</label><input id="fEmoji" value="${esc(d.emoji)}" maxlength="4">
+    <div class="row"><div style="flex:1"><label>Menge (ml)</label><input id="fMl" type="number" value="${d.ml}"></div><div style="flex:1"><label>Alkohol (Vol.-%)</label><input id="fVol" type="number" step="0.1" value="${d.vol}"></div></div>
+    <div class="row" style="margin-top:16px;flex-wrap:wrap">
+      <button class="primary" id="fSave">Speichern</button>
+      <button id="fCancel">Abbrechen</button>
+      ${isNew?'':'<button class="danger" id="fDel">Löschen</button>'}
+    </div>`;
+  $('modal').classList.remove('hidden');
+  $('fCancel').onclick=closeModal;
+  $('fSave').onclick=()=>{
+    const nd={id:d.id,name:$('fName').value.trim()||'Getränk',emoji:$('fEmoji').value.trim()||'🍹',ml:+$('fMl').value||0,vol:+$('fVol').value||0};
+    const i=S.drinks.findIndex(x=>x.id===d.id);if(i>=0)S.drinks[i]=nd;else S.drinks.push(nd);
+    save();closeModal();renderAdmin();toast('Gespeichert');
+  };
+  if(!isNew)$('fDel').onclick=()=>{
+    if(!confirm('Getränk aus der Liste entfernen? Bisherige Einträge bleiben erhalten.'))return;
+    S.drinks=S.drinks.filter(x=>x.id!==d.id);
+    for(const k in S.goals)S.goals[k].types=S.goals[k].types.filter(x=>x!==d.id);
+    save();closeModal();renderAdmin();
+  };
+}
+function closeModal(){$('modal').classList.add('hidden')}
+$('modal').addEventListener('click',e=>{if(e.target.id==='modal')closeModal()});
+$('addDrinkBtn').onclick=()=>drinkForm(null);
+$('drinkAdmin').addEventListener('click',e=>{const b=e.target.closest('[data-edit]');if(b)drinkForm(S.drinks.find(d=>d.id===b.dataset.edit))});
+$('exportBtn').onclick=()=>{
+  const blob=new Blob([JSON.stringify(S,null,2)],{type:'application/json'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='pegel-backup-'+todayStr()+'.json';a.click();
+};
+$('importBtn').onclick=()=>$('importFile').click();
+$('importFile').onchange=e=>{
+  const f=e.target.files[0];if(!f)return;const r=new FileReader();
+  r.onload=()=>{try{const d=JSON.parse(r.result);if(!d.log||!d.drinks||!d.goals)throw 0;if(!confirm('Aktuelle Daten durch das Backup ersetzen?'))return;S=d;S.week=S.week||{max:null,free:null};save();renderAll();toast('Backup geladen')}catch(x){toast('Ungültige Backup-Datei')}};
+  r.readAsText(f);e.target.value='';
+};
+$('resetBtn').onclick=()=>{if(confirm('Wirklich ALLE Einträge, Ziele und Getränke löschen? Das kann nicht rückgängig gemacht werden.')){S=defaultState();save();renderAll();toast('Zurückgesetzt')}};
+
+// ---------- Navigation ----------
+function renderHeader(){const n=dayCount(todayStr());$('hdrInfo').textContent=`Heute: ${n} · Serie: ${streak()} 🔥`}
+function show(v){
+  document.querySelectorAll('main>section').forEach(s=>s.classList.add('hidden'));
+  $('v-'+v).classList.remove('hidden');
+  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));
+  ({heute:renderDay,kalender:renderCal,ziele:renderGoals,stats:renderStats,mehr:renderAdmin})[v]();
+  renderHeader();window.scrollTo(0,0);
+}
+document.querySelector('nav').addEventListener('click',e=>{const b=e.target.closest('[data-v]');if(b){if(b.dataset.v==='heute'&&!$('v-heute').classList.contains('hidden'))curDay=todayStr();show(b.dataset.v)}});
+function renderAll(){renderDay();renderHeader()}
+renderAll();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>

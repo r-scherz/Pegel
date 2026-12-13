@@ -68,6 +68,10 @@ label{font-size:13px;color:var(--muted);display:block;margin:8px 0 4px}
 .cal .c.bad{background:rgba(239,91,91,.28)}
 .cal .c.free{background:rgba(74,163,255,.22)}
 .cal .c.neutral{background:rgba(245,165,36,.22)}
+.cal .c.sober{background:linear-gradient(145deg,rgba(74,163,255,.35),rgba(62,207,142,.35))}
+.cal .c .star{position:absolute;top:2px;left:4px;font-size:10px;color:var(--accent)}
+.s-sober{background:rgba(245,184,61,.18);color:var(--accent)}
+.cheer{background:linear-gradient(145deg,rgba(74,163,255,.18),rgba(62,207,142,.18));border-color:rgba(62,207,142,.4)}
 .cal .c .dot{position:absolute;top:4px;right:5px;width:5px;height:5px;border-radius:50%;background:var(--text);opacity:.7}
 .legend{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px;font-size:12px;color:var(--muted)}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
@@ -161,7 +165,7 @@ nav button.on{color:var(--accent)}
     <div class="card">
       <div class="cal" id="cal"></div>
       <div class="legend">
-        <span><i style="background:rgba(74,163,255,.5)"></i>Alkoholfrei</span>
+        <span><i style="background:linear-gradient(145deg,rgba(74,163,255,.7),rgba(62,207,142,.7))"></i><b style="color:var(--accent)">★</b> Nüchterner Tag = Erfolg</span>
         <span><i style="background:rgba(62,207,142,.5)"></i>Ziel eingehalten</span>
         <span><i style="background:rgba(239,91,91,.6)"></i>Ziel überschritten</span>
         <span><i style="background:rgba(245,165,36,.5)"></i>Getrunken, kein Ziel</span>
@@ -192,6 +196,11 @@ nav button.on{color:var(--accent)}
 
   <!-- STATISTIK -->
   <section id="v-stats" class="hidden">
+    <div class="card cheer">
+      <h2>★ Nüchterne Tage</h2>
+      <div class="stats" id="soberStats"></div>
+      <div class="small muted" style="margin-top:10px">Jeder nüchterne Tag ist ein guter Tag. 💪</div>
+    </div>
     <div class="card">
       <h2>Diese Woche</h2>
       <div class="stats" id="weekStats"></div>
@@ -283,6 +292,8 @@ if(!S.v||S.v<2){
   S.v=2;
   try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}
 }
+// Ab wann zählt die App (Tage davor sind unbekannt, nicht nüchtern)
+if(!S.start){const ks=Object.keys(S.log).sort();const t0=(()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')})();S.start=ks.length&&ks[0]<t0?ks[0]:t0;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('Speichern nicht möglich')}}
 
 // ---------- Datum ----------
@@ -327,6 +338,19 @@ function goalText(g){
   }
   return 'Kein Ziel festgelegt';
 }
+// Nüchterner Tag = abgeschlossener Tag (vor heute, ab Start) ohne Alkohol
+function isSober(ds){return ds>=S.start&&ds<todayStr()&&dayGrams(ds)===0}
+function soberStreak(){ // nüchterne Tage in Folge bis gestern (heute zählt mit, solange nüchtern)
+  let d=addDays(new Date(),-1),n=0;
+  while(isSober(ymd(d))){n++;d=addDays(d,-1)}
+  return n;
+}
+function soberBest(){
+  let best=0,cur=0,d=parse(S.start);const t=todayStr();
+  while(ymd(d)<t){if(dayGrams(ymd(d))===0){cur++;best=Math.max(best,cur)}else cur=0;d=addDays(d,1)}
+  return best;
+}
+function soberCount(from,to){let n=0,d=parse(from);while(ymd(d)<=to){if(isSober(ymd(d)))n++;d=addDays(d,1)}return n}
 // Wie viel ist eine Alkoholmenge in anderen Getränken?
 const EQ=['bier05','bier033','wein','spritzer','schnaps'];
 function equiv(gr,whole){
@@ -353,7 +377,7 @@ function renderDay(){
   const n=dayCount(curDay),g=goalFor(curDay),gr=dayGrams(curDay),st=evalDay(curDay);
   $('dayCount').textContent=fmtStd(gr);
   $('dayGrams').textContent=`Standardgläser · ${n} ${n===1?'Getränk':'Getränke'} · ${fmtG(gr)}`;
-  $('dayStatus').innerHTML=statusBadge(st);
+  $('dayStatus').innerHTML=n===0?(curDay===t?'<span class="status s-free">💧 Bis jetzt nüchtern</span>':(isSober(curDay)?'<span class="status s-sober">★ Nüchterner Tag</span>':statusBadge(st))):statusBadge(st);
   $('dayGoalText').textContent=goalText(g);
   const bw=$('dayBarWrap'),b=$('dayBar'),gg=goalGrams(g);
   let rest='';
@@ -363,6 +387,8 @@ function renderDay(){
     else if(left>=-0.5)rest='<b>Ziel genau erreicht.</b> Ab jetzt wäre es drüber.';
     else rest=`<b>Über dem Ziel:</b> +${fmtStd(-left)} Standardgl. (≈ ${equiv(-left,false).slice(0,2).join(' / ')})`;
   }
+  if(n===0&&isSober(curDay))rest=`<b style="color:var(--accent)">★ Erfolg!</b> Ein nüchterner Tag – jeder nüchterne Tag ist ein guter Tag. 💪${soberStreak()>1&&curDay===ymd(addDays(new Date(),-1))?` Das ist schon dein ${soberStreak()}. nüchterner Tag in Folge.`:''}`;
+  else if(n===0&&curDay===t&&soberStreak()>0)rest=`<b>${soberStreak()===1?'Gestern nüchtern':soberStreak()+' nüchterne Tage in Folge'}</b> – bleib heute dabei und es werden ${soberStreak()+1}. 💪`;
   $('dayRest').innerHTML=rest;$('dayRest').classList.toggle('hidden',!rest);
   if(g.mode==='max'){bw.classList.remove('hidden');const p=gg>0?Math.min(100,gr/gg*100):(gr>0?100:0);b.style.width=p+'%';b.style.background=st==='bad'?'var(--bad)':(p>=99?'var(--warn)':'var(--ok)')}
   else if(g.mode==='free'){bw.classList.remove('hidden');b.style.width=n?'100%':'0';b.style.background='var(--bad)'}
@@ -404,13 +430,13 @@ function renderCal(){
   for(let d=1;d<=days;d++){
     const ds=ymd(new Date(y,m,d)),fut=ds>t,n=dayCount(ds);
     let cls='c';if(ds===t)cls+=' today';
-    if(fut)cls+=' future';else{const st=evalDay(ds);cls+=' '+st;past++;tot+=n;gr+=dayGrams(ds);if(n===0)free++;if(st==='ok'||(st==='free'&&goalFor(ds).mode!=='none'))ok++;if(st==='bad')bad++}
-    const note=day(ds).note?'<span class="dot"></span>':'';
+    if(fut)cls+=' future';else if(ds<S.start){past++}else if(isSober(ds)){cls+=' sober';past++;free++;ok++}else{const st=evalDay(ds);cls+=' '+st;past++;tot+=n;gr+=dayGrams(ds);if(n===0&&ds<t)free++;if(st==='ok'||(st==='free'&&goalFor(ds).mode!=='none'))ok++;if(st==='bad')bad++}
+    const note=(day(ds).note?'<span class="dot"></span>':'')+(isSober(ds)?'<span class="star">★</span>':'');
     h+=`<div class="${cls}" data-day="${ds}">${note}${d}${!fut&&n?`<span class="num">${fmtStd(dayGrams(ds))}</span>`:''}</div>`;
   }
   $('cal').innerHTML=h;
-  $('monthSub').textContent=past?`${fmtStd(gr)} Standardgläser · ${free} alkoholfreie Tage`:'';
-  $('monthStats').innerHTML=`<div class="stat"><b>${tot}</b><span>Getränke</span></div><div class="stat"><b>${fmtStd(gr)}</b><span>Standardgläser (${Math.round(gr)} g)</span></div><div class="stat"><b>${free}/${past}</b><span>Alkoholfreie Tage</span></div><div class="stat"><b>${ok}</b><span>Ziel eingehalten · ${bad}× überschritten</span></div>`;
+  $('monthSub').textContent=past?`${fmtStd(gr)} Standardgläser · ★ ${free} nüchterne Tage`:'';
+  $('monthStats').innerHTML=`<div class="stat"><b>${tot}</b><span>Getränke</span></div><div class="stat"><b>${fmtStd(gr)}</b><span>Standardgläser (${Math.round(gr)} g)</span></div><div class="stat cheer"><b style="color:var(--accent)">★ ${free}</b><span>nüchterne Tage diesen Monat</span></div><div class="stat"><b>${ok}</b><span>Ziel eingehalten · ${bad}× überschritten</span></div>`;
 }
 $('cal').addEventListener('click',e=>{const c=e.target.closest('[data-day]');if(!c||c.classList.contains('future'))return;curDay=c.dataset.day;show('heute')});
 $('prevMonth').onclick=()=>{curMonth.setMonth(curMonth.getMonth()-1);renderCal()};
@@ -463,14 +489,17 @@ function streak(){
   return n;
 }
 function renderStats(){
+  const t0=todayStr(),mStart=t0.slice(0,8)+'01',y=ymd(addDays(new Date(),-1));
+  const wk0=weekRange()[0];
+  $('soberStats').innerHTML=`<div class="stat"><b style="color:var(--accent)">${soberStreak()}</b><span>in Folge (aktuell)</span></div><div class="stat"><b>${soberBest()}</b><span>längste Serie</span></div><div class="stat"><b>${soberCount(wk0,y)}</b><span>diese Woche</span></div><div class="stat"><b>${soberCount(mStart,y)}</b><span>diesen Monat · ${soberCount(S.start,y)} gesamt</span></div>`;
   const t=todayStr(),wk=weekRange().filter(d=>d<=t);
-  const wTot=wk.reduce((s,d)=>s+dayCount(d),0),wGr=wk.reduce((s,d)=>s+dayGrams(d),0),wFree=wk.filter(d=>!dayCount(d)).length;
+  const wTot=wk.reduce((s,d)=>s+dayCount(d),0),wGr=wk.reduce((s,d)=>s+dayGrams(d),0),wFree=wk.filter(d=>isSober(d)).length;
   const wOk=wk.filter(d=>['ok'].includes(evalDay(d))||(evalDay(d)==='free'&&goalFor(d).mode!=='none')).length;
   let wkMaxTxt='';if(S.week.max!=null)wkMaxTxt=` / ${S.week.max}`;
   let freeTxt='';if(S.week.free!=null)freeTxt=` (Ziel ${S.week.free})`;
   const overWeek=S.week.max!=null&&wGr/SG>S.week.max;
   const wPlan=wk.reduce((s,d)=>s+goalGrams(goalFor(d)),0);
-  $('weekStats').innerHTML=`<div class="stat"><b style="color:${overWeek?'var(--bad)':'inherit'}">${fmtStd(wGr)}${wkMaxTxt}</b><span>Standardgläser (${wTot} Getränke)</span></div><div class="stat"><b>${fmtStd(wPlan)}</b><span>laut Tageszielen bis heute erlaubt</span></div><div class="stat"><b>${wFree}</b><span>Alkoholfreie Tage${freeTxt}</span></div><div class="stat"><b>${wOk}/${wk.length}</b><span>Tagesziel eingehalten</span></div>`;
+  $('weekStats').innerHTML=`<div class="stat"><b style="color:${overWeek?'var(--bad)':'inherit'}">${fmtStd(wGr)}${wkMaxTxt}</b><span>Standardgläser (${wTot} Getränke)</span></div><div class="stat"><b>${fmtStd(wPlan)}</b><span>laut Tageszielen bis heute erlaubt</span></div><div class="stat"><b>${wFree}</b><span>★ nüchterne Tage${freeTxt}</span></div><div class="stat"><b>${wOk}/${wk.length}</b><span>Tagesziel eingehalten</span></div>`;
   // 14 Tage
   const days=[...Array(14)].map((_,i)=>ymd(addDays(new Date(),i-13)));
   const mx=Math.max(1,...days.map(dayGrams));
@@ -533,7 +562,7 @@ $('importFile').onchange=e=>{
 $('resetBtn').onclick=()=>{if(confirm('Wirklich ALLE Einträge, Ziele und Getränke löschen? Das kann nicht rückgängig gemacht werden.')){S=defaultState();save();renderAll();toast('Zurückgesetzt')}};
 
 // ---------- Navigation ----------
-function renderHeader(){$('hdrInfo').textContent=`Heute: ${fmtStd(dayGrams(todayStr()))} SG · Serie: ${streak()} 🔥`}
+function renderHeader(){$('hdrInfo').textContent=`Heute: ${fmtStd(dayGrams(todayStr()))} SG · ★ ${soberCount(todayStr().slice(0,8)+'01',ymd(addDays(new Date(),-1)))} nüchtern`}
 function show(v){
   document.querySelectorAll('main>section').forEach(s=>s.classList.add('hidden'));
   $('v-'+v).classList.remove('hidden');
@@ -544,6 +573,7 @@ function show(v){
 document.querySelector('nav').addEventListener('click',e=>{const b=e.target.closest('[data-v]');if(b){if(b.dataset.v==='heute'&&!$('v-heute').classList.contains('hidden'))curDay=todayStr();show(b.dataset.v)}});
 function renderAll(){renderDay();renderHeader()}
 renderAll();
+(()=>{const y=ymd(addDays(new Date(),-1)),t=todayStr();if(S.cheered!==t&&isSober(y)){S.cheered=t;save();const k=soberStreak();setTimeout(()=>toast(k>1?`★ ${k} nüchterne Tage in Folge – stark! 💪`:'★ Gestern nüchtern – ein guter Tag! 💪'),400)}})();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
 </body>

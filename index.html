@@ -128,6 +128,7 @@ nav button.on{color:var(--accent)}
         </div>
       </div>
       <div class="bar" id="dayBarWrap"><div id="dayBar"></div></div>
+      <div class="small muted hidden" id="dayRest" style="margin-top:10px;line-height:1.5"></div>
     </div>
 
     <div class="card">
@@ -164,7 +165,7 @@ nav button.on{color:var(--accent)}
         <span><i style="background:rgba(62,207,142,.5)"></i>Ziel eingehalten</span>
         <span><i style="background:rgba(239,91,91,.6)"></i>Ziel überschritten</span>
         <span><i style="background:rgba(245,165,36,.5)"></i>Getrunken, kein Ziel</span>
-        <span>• = Notiz</span>
+        <span>Zahl = Standardgläser · • = Notiz</span>
       </div>
     </div>
     <div class="card">
@@ -177,13 +178,13 @@ nav button.on{color:var(--accent)}
   <section id="v-ziele" class="hidden">
     <div class="card">
       <h2>Trinkziele pro Wochentag</h2>
-      <p class="small muted" style="margin-top:0">Lege für jeden Tag fest: kein Ziel, alkoholfrei oder eine Höchstmenge – und welche Getränke an dem Tag erlaubt sind (nichts ausgewählt = alle erlaubt).</p>
+      <p class="small muted" style="margin-top:0">Die Höchstmenge legst du mit einem Getränk fest (z. B. 2× Krügerl). Gezählt wird die Alkoholmenge in Standardgläsern – du kannst also stattdessen auch Wein, Spritzer usw. trinken, solange du in Summe drunter bleibst. 1 Standardglas ≈ 20 g Alkohol ≈ 0,5 l Bier.</p>
       <div id="goalList"></div>
     </div>
     <div class="card">
       <h2>Wochenziel (optional)</h2>
-      <label>Maximal Getränke pro Woche (leer = kein Limit)</label>
-      <input type="number" min="0" id="weekMax" placeholder="z. B. 7">
+      <label>Maximal Standardgläser pro Woche (leer = kein Limit)</label>
+      <input type="number" min="0" step="0.5" id="weekMax" placeholder="z. B. 15">
       <label>Mindestens alkoholfreie Tage pro Woche</label>
       <input type="number" min="0" max="7" id="weekFree" placeholder="z. B. 4">
     </div>
@@ -255,6 +256,7 @@ const DEFAULT_DRINKS=[
   {id:'bier033',name:'Bier (Seidl)',emoji:'🍺',ml:330,vol:5},
   {id:'radler',name:'Radler',emoji:'🍋',ml:500,vol:2.5},
   {id:'wein',name:'Wein (Achterl)',emoji:'🍷',ml:125,vol:12},
+  {id:'weinfl',name:'Wein (Flasche)',emoji:'🍷',ml:750,vol:12},
   {id:'spritzer',name:'Spritzer',emoji:'🥂',ml:250,vol:6},
   {id:'sekt',name:'Sekt / Prosecco',emoji:'🍾',ml:100,vol:11},
   {id:'schnaps',name:'Schnaps (2 cl)',emoji:'🥃',ml:20,vol:38},
@@ -263,11 +265,24 @@ const DEFAULT_DRINKS=[
   {id:'cider',name:'Cider',emoji:'🍏',ml:330,vol:4.5}
 ];
 function defaultState(){
-  const goals={};for(let i=0;i<7;i++)goals[i]={mode:'none',max:2,types:[]};
-  return {drinks:JSON.parse(JSON.stringify(DEFAULT_DRINKS)),log:{},goals,week:{max:null,free:null}};
+  return {drinks:JSON.parse(JSON.stringify(DEFAULT_DRINKS)),log:{},goals:planGoals(),week:{max:null,free:null},v:2};
+}
+// Plan: unter der Woche 2 Krügerl, Fr + Sa 1 Flasche Wein (in Alkoholmenge, Getränk frei austauschbar)
+function planGoals(){
+  const g={};for(let i=0;i<7;i++)g[i]={mode:'max',max:2,ref:'bier05',types:[]};
+  g[4]={mode:'max',max:1,ref:'weinfl',types:[]};g[5]={mode:'max',max:1,ref:'weinfl',types:[]};
+  return g;
 }
 let S;
 try{S=JSON.parse(localStorage.getItem(KEY))||defaultState()}catch(e){S=defaultState()}
+// Update auf v2: Ziele in Standardgläsern
+if(!S.v||S.v<2){
+  if(!S.drinks.some(d=>d.id==='weinfl')){const i=S.drinks.findIndex(d=>d.id==='wein');S.drinks.splice(i>=0?i+1:S.drinks.length,0,{id:'weinfl',name:'Wein (Flasche)',emoji:'🍷',ml:750,vol:12})}
+  S.goals=planGoals();
+  if(S.week&&S.week.max!=null)S.week.max=null;
+  S.v=2;
+  try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}
+}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('Speichern nicht möglich')}}
 
 // ---------- Datum ----------
@@ -287,26 +302,38 @@ function day(ds){return S.log[ds]||{entries:[],note:'',mood:null}}
 function dayCount(ds){return day(ds).entries.length}
 function dayGrams(ds){return day(ds).entries.reduce((s,e)=>s+grams(drinkById(e.drinkId)),0)}
 function goalFor(ds){return S.goals[wdIdx(parse(ds))]}
+const SG=20; // 1 Standardglas ≈ 20 g Alkohol ≈ 0,5 l Bier
+function goalGrams(g){return g.mode==='max'?g.max*grams(drinkById(g.ref||'bier05')):0}
 function evalDay(ds){
   const g=goalFor(ds),en=day(ds).entries,n=en.length;
   if(g.mode==='free')return n===0?'free':'bad';
   if(g.mode==='max'){
     if(n===0)return 'free';
     const wrongType=g.types.length&&en.some(e=>!g.types.includes(e.drinkId));
-    return (n<=g.max&&!wrongType)?'ok':'bad';
+    return (dayGrams(ds)<=goalGrams(g)+0.5&&!wrongType)?'ok':'bad';
   }
   return n===0?'free':'neutral';
 }
+const nf=(x,d=1)=>(Math.round(x*10**d)/10**d).toLocaleString('de-AT');
+const fmtG=g=>nf(g)+' g Alkohol';
+const fmtStd=g=>nf(g/SG);
 function goalText(g){
   if(g.mode==='free')return 'Ziel: alkoholfrei';
   if(g.mode==='max'){
-    const t=g.types.length?g.types.map(id=>drinkById(id).name).join(', '):'alle Getränke';
-    return `Ziel: max. ${g.max} · ${t}`;
+    const r=drinkById(g.ref||'bier05');
+    let t=`Ziel: ${nf(g.max)}× ${r.name} = ${fmtStd(goalGrams(g))} Standardgl.`;
+    if(g.types.length)t+=' · nur '+g.types.map(id=>drinkById(id).name).join(', ');
+    return t;
   }
   return 'Kein Ziel festgelegt';
 }
-const fmtG=g=>(Math.round(g*10)/10).toLocaleString('de-AT')+' g Alkohol';
-const fmtStd=g=>(Math.round(g/20*10)/10).toLocaleString('de-AT');
+// Wie viel ist eine Alkoholmenge in anderen Getränken?
+const EQ=['bier05','bier033','wein','spritzer','schnaps'];
+function equiv(gr,whole){
+  return EQ.map(id=>S.drinks.find(d=>d.id===id)).filter(d=>d&&grams(d)>0).map(d=>{
+    const n=gr/grams(d);return (whole?Math.floor(n+0.05):nf(n))+'× '+d.name;
+  });
+}
 
 // ---------- UI-Helfer ----------
 const $=id=>document.getElementById(id);
@@ -324,18 +351,26 @@ function renderDay(){
   $('daySub').textContent=`${WDL[wdIdx(d)]}, ${d.getDate()}. ${MON[d.getMonth()]} ${d.getFullYear()}`;
   $('nextDay').disabled=curDay>=t;$('nextDay').style.opacity=curDay>=t?.3:1;
   const n=dayCount(curDay),g=goalFor(curDay),gr=dayGrams(curDay),st=evalDay(curDay);
-  $('dayCount').textContent=n;
-  $('dayGrams').textContent=`${n===1?'Getränk':'Getränke'} · ${fmtG(gr)} · ${fmtStd(gr)} Standardgläser`;
+  $('dayCount').textContent=fmtStd(gr);
+  $('dayGrams').textContent=`Standardgläser · ${n} ${n===1?'Getränk':'Getränke'} · ${fmtG(gr)}`;
   $('dayStatus').innerHTML=statusBadge(st);
   $('dayGoalText').textContent=goalText(g);
-  const bw=$('dayBarWrap'),b=$('dayBar');
-  if(g.mode==='max'){bw.classList.remove('hidden');const p=Math.min(100,n/Math.max(g.max,1)*100);b.style.width=(g.max===0&&n>0?100:p)+'%';b.style.background=st==='bad'?'var(--bad)':(n>=g.max?'var(--warn)':'var(--ok)')}
+  const bw=$('dayBarWrap'),b=$('dayBar'),gg=goalGrams(g);
+  let rest='';
+  if(g.mode==='max'){
+    const left=gg-gr;
+    if(left>0.5)rest=`<b>Noch drin:</b> ${fmtStd(left)} Standardgl. ≈ ${equiv(left,true).filter(x=>!x.startsWith('0×')).join(' · ')||'weniger als ein Schnaps'}`;
+    else if(left>=-0.5)rest='<b>Ziel genau erreicht.</b> Ab jetzt wäre es drüber.';
+    else rest=`<b>Über dem Ziel:</b> +${fmtStd(-left)} Standardgl. (≈ ${equiv(-left,false).slice(0,2).join(' / ')})`;
+  }
+  $('dayRest').innerHTML=rest;$('dayRest').classList.toggle('hidden',!rest);
+  if(g.mode==='max'){bw.classList.remove('hidden');const p=gg>0?Math.min(100,gr/gg*100):(gr>0?100:0);b.style.width=p+'%';b.style.background=st==='bad'?'var(--bad)':(p>=99?'var(--warn)':'var(--ok)')}
   else if(g.mode==='free'){bw.classList.remove('hidden');b.style.width=n?'100%':'0';b.style.background='var(--bad)'}
   else bw.classList.add('hidden');
   // Getränke-Buttons
   $('drinkGrid').innerHTML=S.drinks.map(dr=>{
     const na=(g.mode==='max'&&g.types.length&&!g.types.includes(dr.id))||g.mode==='free';
-    return `<button class="drinkbtn${na?' notallowed':''}" data-add="${dr.id}"><span class="e">${esc(dr.emoji)}</span><span class="n">${esc(dr.name)}</span><span class="m">${dr.ml} ml · ${dr.vol}%</span></button>`;
+    return `<button class="drinkbtn${na?' notallowed':''}" data-add="${dr.id}"><span class="e">${esc(dr.emoji)}</span><span class="n">${esc(dr.name)}</span><span class="m">${dr.ml} ml · ${fmtStd(grams(dr))} SG</span></button>`;
   }).join('');
   // Einträge
   const en=day(curDay).entries;
@@ -350,7 +385,7 @@ $('drinkGrid').addEventListener('click',e=>{
   const b=e.target.closest('[data-add]');if(!b)return;
   const now=new Date();ensureDay(curDay).entries.push({drinkId:b.dataset.add,time:curDay===todayStr()?pad(now.getHours())+':'+pad(now.getMinutes()):''});
   save();renderDay();
-  const st=evalDay(curDay);if(st==='bad')toast('⚠️ Damit liegst du über deinem Ziel');else toast('+1 '+drinkById(b.dataset.add).name);
+  const st=evalDay(curDay);if(st==='bad')toast('⚠️ Damit liegst du über deinem Ziel');else toast('+1 '+drinkById(b.dataset.add).name+' ('+fmtStd(grams(drinkById(b.dataset.add)))+' SG)');
 });
 $('entryList').addEventListener('click',e=>{const b=e.target.closest('[data-del]');if(!b)return;day(curDay).entries.splice(+b.dataset.del,1);cleanDay(curDay);save();renderDay()});
 $('dayNote').addEventListener('input',e=>{ensureDay(curDay).note=e.target.value;cleanDay(curDay);save()});
@@ -371,10 +406,10 @@ function renderCal(){
     let cls='c';if(ds===t)cls+=' today';
     if(fut)cls+=' future';else{const st=evalDay(ds);cls+=' '+st;past++;tot+=n;gr+=dayGrams(ds);if(n===0)free++;if(st==='ok'||(st==='free'&&goalFor(ds).mode!=='none'))ok++;if(st==='bad')bad++}
     const note=day(ds).note?'<span class="dot"></span>':'';
-    h+=`<div class="${cls}" data-day="${ds}">${note}${d}${!fut&&n?`<span class="num">${n}</span>`:''}</div>`;
+    h+=`<div class="${cls}" data-day="${ds}">${note}${d}${!fut&&n?`<span class="num">${fmtStd(dayGrams(ds))}</span>`:''}</div>`;
   }
   $('cal').innerHTML=h;
-  $('monthSub').textContent=past?`${tot} Getränke · ${free} alkoholfreie Tage`:'';
+  $('monthSub').textContent=past?`${fmtStd(gr)} Standardgläser · ${free} alkoholfreie Tage`:'';
   $('monthStats').innerHTML=`<div class="stat"><b>${tot}</b><span>Getränke</span></div><div class="stat"><b>${fmtStd(gr)}</b><span>Standardgläser (${Math.round(gr)} g)</span></div><div class="stat"><b>${free}/${past}</b><span>Alkoholfreie Tage</span></div><div class="stat"><b>${ok}</b><span>Ziel eingehalten · ${bad}× überschritten</span></div>`;
 }
 $('cal').addEventListener('click',e=>{const c=e.target.closest('[data-day]');if(!c||c.classList.contains('future'))return;curDay=c.dataset.day;show('heute')});
@@ -393,9 +428,13 @@ function renderGoals(){
         <button data-mode="max" class="${g.mode==='max'?'on':''}">Höchstmenge</button>
       </div>
       ${g.mode==='max'?`
-        <div class="row between" style="margin-top:10px"><span class="small muted">Maximal Getränke</span>
-          <div class="stepper"><button class="icon" data-step="-1">−</button><b>${g.max}</b><button class="icon" data-step="1">+</button></div></div>
-        <div class="small muted" style="margin-top:8px">Erlaubte Getränke ${g.types.length?'':'(alle)'}</div>
+        <div class="row" style="margin-top:10px">
+          <div class="stepper"><button class="icon" data-step="-0.5">−</button><b>${nf(g.max)}</b><button class="icon" data-step="0.5">+</button></div>
+          <select data-ref>${S.drinks.filter(d=>grams(d)>0).map(d=>`<option value="${d.id}"${d.id===(g.ref||'bier05')?' selected':''}>${esc(d.emoji)} ${esc(d.name)}</option>`).join('')}</select>
+        </div>
+        <div class="small" style="margin-top:8px;color:var(--accent)">= ${fmtStd(goalGrams(g))} Standardgläser (${Math.round(goalGrams(g))} g)</div>
+        <div class="small muted" style="margin-top:2px">entspricht ${equiv(goalGrams(g),false).join(' · ')}</div>
+        <div class="small muted" style="margin-top:10px">Nur bestimmte Getränke erlauben (optional, nichts gewählt = alle)</div>
         <div class="chips">${S.drinks.map(d=>`<button class="chip${g.types.includes(d.id)?' on':''}" data-type="${d.id}">${esc(d.emoji)} ${esc(d.name)}</button>`).join('')}</div>`:''}
     </div>`}).join('');
   $('weekMax').value=S.week.max??'';$('weekFree').value=S.week.free??'';
@@ -409,6 +448,7 @@ $('goalList').addEventListener('click',e=>{
   else return;
   save();renderGoals();
 });
+$('goalList').addEventListener('change',e=>{const s=e.target.closest('[data-ref]');if(!s)return;S.goals[s.closest('[data-wd]').dataset.wd].ref=s.value;save();renderGoals()});
 $('weekMax').oninput=e=>{S.week.max=e.target.value===''?null:+e.target.value;save()};
 $('weekFree').oninput=e=>{S.week.free=e.target.value===''?null:+e.target.value;save()};
 
@@ -428,13 +468,14 @@ function renderStats(){
   const wOk=wk.filter(d=>['ok'].includes(evalDay(d))||(evalDay(d)==='free'&&goalFor(d).mode!=='none')).length;
   let wkMaxTxt='';if(S.week.max!=null)wkMaxTxt=` / ${S.week.max}`;
   let freeTxt='';if(S.week.free!=null)freeTxt=` (Ziel ${S.week.free})`;
-  const overWeek=S.week.max!=null&&wTot>S.week.max;
-  $('weekStats').innerHTML=`<div class="stat"><b style="color:${overWeek?'var(--bad)':'inherit'}">${wTot}${wkMaxTxt}</b><span>Getränke</span></div><div class="stat"><b>${fmtStd(wGr)}</b><span>Standardgläser</span></div><div class="stat"><b>${wFree}</b><span>Alkoholfreie Tage${freeTxt}</span></div><div class="stat"><b>${wOk}/${wk.length}</b><span>Tagesziel eingehalten</span></div>`;
+  const overWeek=S.week.max!=null&&wGr/SG>S.week.max;
+  const wPlan=wk.reduce((s,d)=>s+goalGrams(goalFor(d)),0);
+  $('weekStats').innerHTML=`<div class="stat"><b style="color:${overWeek?'var(--bad)':'inherit'}">${fmtStd(wGr)}${wkMaxTxt}</b><span>Standardgläser (${wTot} Getränke)</span></div><div class="stat"><b>${fmtStd(wPlan)}</b><span>laut Tageszielen bis heute erlaubt</span></div><div class="stat"><b>${wFree}</b><span>Alkoholfreie Tage${freeTxt}</span></div><div class="stat"><b>${wOk}/${wk.length}</b><span>Tagesziel eingehalten</span></div>`;
   // 14 Tage
   const days=[...Array(14)].map((_,i)=>ymd(addDays(new Date(),i-13)));
-  const mx=Math.max(1,...days.map(dayCount));
+  const mx=Math.max(1,...days.map(dayGrams));
   const col={ok:'var(--ok)',bad:'var(--bad)',free:'var(--free)',neutral:'var(--warn)'};
-  $('chart14').innerHTML=days.map(d=>{const n=dayCount(d);return `<div class="col" title="${d}: ${n}"><div style="height:${n/mx*100}%;background:${n?col[evalDay(d)]:'var(--card2)'}"></div><span>${WD[wdIdx(parse(d))][0]}</span></div>`}).join('');
+  $('chart14').innerHTML=days.map(d=>{const n=dayCount(d),g2=dayGrams(d);return `<div class="col" title="${d}: ${fmtStd(g2)} SG"><div style="height:${g2/mx*100}%;background:${n?col[evalDay(d)]:'var(--card2)'}"></div><span>${WD[wdIdx(parse(d))][0]}</span></div>`}).join('');
   // nach Typ
   const cnt={};for(let i=0;i<30;i++){const ds=ymd(addDays(new Date(),-i));day(ds).entries.forEach(e=>cnt[e.drinkId]=(cnt[e.drinkId]||0)+1)}
   const arr=Object.entries(cnt).sort((a,b)=>b[1]-a[1]),top=arr.length?arr[0][1]:1;
@@ -443,7 +484,7 @@ function renderStats(){
   const all=Object.keys(S.log);const tot=all.reduce((s,d)=>s+dayCount(d),0);
   const first=all.sort()[0];const since=first?Math.round((parse(t)-parse(first))/864e5)+1:0;
   const freeAll=first?[...Array(since)].filter((_,i)=>!dayCount(ymd(addDays(parse(first),i)))).length:0;
-  $('allStats').innerHTML=`<div class="stat"><b>${streak()}</b><span>Tage in Folge im Ziel 🔥</span></div><div class="stat"><b>${tot}</b><span>Getränke gesamt</span></div><div class="stat"><b>${freeAll}/${since}</b><span>Alkoholfreie Tage seit Start</span></div><div class="stat"><b>${since?(tot/since*7).toLocaleString('de-AT',{maximumFractionDigits:1}):0}</b><span>Ø Getränke pro Woche</span></div>`;
+  $('allStats').innerHTML=`<div class="stat"><b>${streak()}</b><span>Tage in Folge im Ziel 🔥</span></div><div class="stat"><b>${tot}</b><span>Getränke gesamt (${fmtStd(all.reduce((s,d)=>s+dayGrams(d),0))} SG)</span></div><div class="stat"><b>${freeAll}/${since}</b><span>Alkoholfreie Tage seit Start</span></div><div class="stat"><b>${since?fmtStd(all.reduce((s,d)=>s+dayGrams(d),0)/since*7):0}</b><span>Ø Standardgläser pro Woche</span></div>`;
 }
 
 // ---------- Ansicht: Mehr ----------
@@ -492,7 +533,7 @@ $('importFile').onchange=e=>{
 $('resetBtn').onclick=()=>{if(confirm('Wirklich ALLE Einträge, Ziele und Getränke löschen? Das kann nicht rückgängig gemacht werden.')){S=defaultState();save();renderAll();toast('Zurückgesetzt')}};
 
 // ---------- Navigation ----------
-function renderHeader(){const n=dayCount(todayStr());$('hdrInfo').textContent=`Heute: ${n} · Serie: ${streak()} 🔥`}
+function renderHeader(){$('hdrInfo').textContent=`Heute: ${fmtStd(dayGrams(todayStr()))} SG · Serie: ${streak()} 🔥`}
 function show(v){
   document.querySelectorAll('main>section').forEach(s=>s.classList.add('hidden'));
   $('v-'+v).classList.remove('hidden');

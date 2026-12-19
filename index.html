@@ -413,11 +413,14 @@ function renderBac(){
       if(!nb.height||!nb.weight||(nb.sex==='m'&&!nb.age)){toast('Bitte Größe, Gewicht'+(nb.sex==='m'?' und Alter':'')+' eintragen');return}
       S.body=nb;save();renderDay();toast('Gespeichert – Promille wird jetzt berechnet')};
     return}
-  if(i.untimed&&i.max!=null){box.innerHTML=`<div class="small muted">Promille (ohne Uhrzeiten)</div><div class="v">bis ca. ${fmtP(i.max)}</div><div class="small muted">Höchstwert, falls alles auf einmal getrunken. Trag bei den Getränken die Uhrzeit ein, dann wird's genauer.</div>`;return}
+  const live=curDay!==todayStr()?bacInfo(todayStr()):null,liveH=live&&live.now>0.005?`<div class="small muted">Jetzt ca.</div><div class="v" style="color:${live.now>=0.5?'var(--bad)':'var(--warn)'}">${fmtP(live.now)}</div><div style="height:8px"></div>`:'';
+  if(i.untimed&&i.max!=null){box.innerHTML=liveH+`<div class="small muted">Promille (ohne Uhrzeiten)</div><div class="v">bis ca. ${fmtP(i.max)}</div><div class="small muted">Höchstwert, falls alles auf einmal getrunken. Trag bei den Getränken die Uhrzeit ein, dann wird's genauer.</div>`;return}
   const isToday=curDay===todayStr();
   let h='';
   if(isToday){h+=`<div class="row between"><div><div class="small muted">Jetzt ca.</div><div class="v" style="color:${i.now>=0.5?'var(--bad)':i.now>0?'var(--warn)':'var(--ok)'}">${fmtP(i.now)}</div></div><div style="text-align:right" class="small muted">Spitze ca. ${fmtP(i.peak)}<br>um ${hm(i.peakT)}</div></div>`}
-  else h+=`<div class="small muted">Promille an dem Tag</div><div class="v">Spitze ca. ${fmtP(i.peak)}</div><div class="small muted">um ${hm(i.peakT)}</div>`;
+  else{const li=bacInfo(todayStr());if(li&&li.now>0.005)h+=`<div class="small muted">Jetzt ca.</div><div class="v" style="color:${li.now>=0.5?'var(--bad)':'var(--warn)'}">${fmtP(li.now)}</div><div style="height:8px"></div>`;
+    h+=`<div class="small muted">Promille an dem Tag</div>`}
+  if(!isToday)h+=`<div class="v">Spitze ca. ${fmtP(i.peak)}</div><div class="small muted">um ${hm(i.peakT)}</div>`;
   if(i.sober&&(!isToday||i.sober>Date.now()))h+=`<div class="small" style="margin-top:8px">Wieder bei 0,0 ‰: ca. <b>${hm(i.sober)}</b>${new Date(i.sober).getDate()!==parse(curDay).getDate()?' (nächster Tag)':''}</div>`;
   if(isToday&&i.morning!=null)h+=`<div class="small" style="margin-top:4px">Morgen um ${i.morningT}: ca. <b style="color:${i.morning>=0.1?'var(--bad)':'var(--ok)'}">${fmtP(i.morning)}</b>${i.morning>=0.1?' – Restalkohol, Vorsicht beim Fahren!':''}</div>`;
   if(i.untimedG)h+=`<div class="small muted" style="margin-top:4px">${fmtStd(i.untimedG)} SG ohne Uhrzeit sind nicht eingerechnet.</div>`;
@@ -485,6 +488,7 @@ $('drinkGrid').addEventListener('click',e=>{
   const b=e.target.closest('[data-add]');if(!b)return;
   const now=new Date();ensureDay(curDay).entries.push({drinkId:b.dataset.add,time:curDay===todayStr()?pad(now.getHours())+':'+pad(now.getMinutes()):''});
   save();renderDay();
+  if(curDay!==todayStr())toast('Eingetragen für '+$('dayTitle').textContent+' – nicht für heute!');
   const st=evalDay(curDay);if(st==='bad')toast('⚠️ Damit liegst du über deinem Ziel');else toast('+1 '+drinkById(b.dataset.add).name+' ('+fmtStd(grams(drinkById(b.dataset.add)))+' SG)');
 });
 $('entryList').addEventListener('click',e=>{const b=e.target.closest('[data-del]');if(!b)return;day(curDay).entries.splice(+b.dataset.del,1);cleanDay(curDay);save();renderDay()});
@@ -650,7 +654,14 @@ function show(v){
 document.querySelector('nav').addEventListener('click',e=>{const b=e.target.closest('[data-v]');if(b){if(b.dataset.v==='heute'&&!$('v-heute').classList.contains('hidden'))curDay=todayStr();show(b.dataset.v)}});
 function renderAll(){renderDay();renderHeader()}
 renderAll();
-setInterval(()=>{if(!$('v-heute').classList.contains('hidden')&&curDay===todayStr())renderBac();renderHeader()},60000);
+let lastToday=todayStr();
+function checkDay(){const t=todayStr();
+  if(t!==lastToday){if(curDay===lastToday||curDay>t)curDay=t;lastToday=t;curMonth=new Date();curMonth.setDate(1);
+    const v=document.querySelector('nav button.on').dataset.v;show(v);return}
+  if(!$('v-heute').classList.contains('hidden'))renderBac();renderHeader()}
+setInterval(checkDay,60000);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkDay()});
+window.addEventListener('pageshow',checkDay);window.addEventListener('focus',checkDay);
 (()=>{const y=ymd(addDays(new Date(),-1)),t=todayStr();if(S.cheered!==t&&isSober(y)){S.cheered=t;save();const k=soberStreak();setTimeout(()=>toast(k>1?`★ ${k} nüchterne Tage in Folge – stark! 💪`:'★ Gestern nüchtern – ein guter Tag! 💪'),400)}})();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>

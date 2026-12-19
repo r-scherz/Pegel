@@ -72,6 +72,9 @@ label{font-size:13px;color:var(--muted);display:block;margin:8px 0 4px}
 .cal .c .star{position:absolute;top:2px;left:4px;font-size:10px;color:var(--accent)}
 .s-sober{background:rgba(245,184,61,.18);color:var(--accent)}
 .cheer{background:linear-gradient(145deg,rgba(74,163,255,.18),rgba(62,207,142,.18));border-color:rgba(62,207,142,.4)}
+.bac{margin-top:12px;padding:12px;border-radius:12px;background:var(--card2)}
+.bac .v{font-size:28px;font-weight:800}
+.entry input[type=time]{width:auto;padding:4px 6px;font-size:13px;color:var(--muted);background:transparent;border-color:transparent}
 .cal .c .dot{position:absolute;top:4px;right:5px;width:5px;height:5px;border-radius:50%;background:var(--text);opacity:.7}
 .legend{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px;font-size:12px;color:var(--muted)}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
@@ -133,6 +136,7 @@ nav button.on{color:var(--accent)}
       </div>
       <div class="bar" id="dayBarWrap"><div id="dayBar"></div></div>
       <div class="small muted hidden" id="dayRest" style="margin-top:10px;line-height:1.5"></div>
+      <div class="bac hidden" id="bacBox"></div>
     </div>
 
     <div class="card">
@@ -224,6 +228,21 @@ nav button.on{color:var(--accent)}
     <div class="card">
       <div class="row between"><h2 style="margin:0">Meine Getränke</h2><button id="addDrinkBtn">+ Neu</button></div>
       <div id="drinkAdmin" style="margin-top:10px"></div>
+    </div>
+    <div class="card">
+      <h2>Promille-Schätzung</h2>
+      <p class="small muted" style="margin-top:0">Für die ungefähre Promille-Berechnung (Widmark-Formel mit Körperwasser nach Watson).</p>
+      <div class="row">
+        <div style="flex:1"><label>Geschlecht</label><select id="bSex"><option value="m">männlich</option><option value="w">weiblich</option></select></div>
+        <div style="flex:1"><label>Alter</label><input type="number" id="bAge" min="16" max="99" placeholder="Jahre"></div>
+      </div>
+      <div class="row">
+        <div style="flex:1"><label>Größe (cm)</label><input type="number" id="bHeight" min="120" max="230" placeholder="z. B. 180"></div>
+        <div style="flex:1"><label>Gewicht (kg)</label><input type="number" id="bWeight" min="35" max="250" placeholder="z. B. 80"></div>
+      </div>
+      <label>Morgens losfahren um (für den Restalkohol-Check)</label>
+      <input type="time" id="bWake" value="05:30">
+      <p class="small muted">Nur eine grobe Schätzung – echte Werte schwanken stark (Essen, Trinktempo, Tagesform). Sag nie anhand der App, ob du noch fahren darfst.</p>
     </div>
     <div class="card">
       <h2>Datensicherung</h2>
@@ -351,6 +370,55 @@ function soberBest(){
   return best;
 }
 function soberCount(from,to){let n=0,d=parse(from);while(ymd(d)<=to){if(isSober(ymd(d)))n++;d=addDays(d,1)}return n}
+// ---------- Promille-Schätzung ----------
+// Widmark mit Körperwasser (TBW) nach Watson: BAK[‰] = 0,8 × A[g] / (1,055 × TBW[l])
+// Annahmen: 10 % Resorptionsdefizit, Aufnahme über 30 min, Abbau 0,15 ‰/h
+const BAC={def:0.9,absMin:30,elimH:0.15};
+function tbw(){const b=S.body||{};if(!b.height||!b.weight)return null;
+  if(b.sex==='w')return -2.097+0.1069*b.height+0.2466*b.weight;
+  if(!b.age)return null;return 2.447-0.09516*b.age+0.1074*b.height+0.3362*b.weight}
+function bacK(){const w=tbw();return w?0.8/(1.055*w):null}
+function timedDrinks(dsList){const out=[];dsList.forEach(ds=>day(ds).entries.forEach(e=>{if(e.time){const[h,m]=e.time.split(':').map(Number);const d=parse(ds);d.setHours(h,m,0,0);out.push({t:d.getTime(),g:grams(drinkById(e.drinkId))})}}));return out.sort((a,b)=>a.t-b.t)}
+// Simuliert den Verlauf in 5-Minuten-Schritten; liefert Werte bis 'to'
+function bacSim(dr,to){const k=bacK();if(!k||!dr.length)return [];
+  const st=5*60000,ab=BAC.absMin*60000,el=BAC.elimH/12;let lv=0,out=[];
+  for(let t=dr[0].t;t<=to;t+=st){let add=0;
+    for(const d of dr){const a=Math.max(d.t,t-st),b=Math.min(d.t+ab,t);if(b>a)add+=d.g*BAC.def*(b-a)/ab}
+    lv=Math.max(0,lv+k*add-el);out.push([t,lv])}
+  return out}
+const fmtP=x=>(Math.round(x*100)/100).toLocaleString('de-AT',{minimumFractionDigits:2,maximumFractionDigits:2})+' ‰';
+const hm=ms=>{const d=new Date(ms);return pad(d.getHours())+':'+pad(d.getMinutes())};
+function bacInfo(ds){ // für einen Tag (heute: live, sonst Verlauf des Tages)
+  const k=bacK();if(!k)return {setup:true};
+  const isToday=ds===todayStr(),prev=ymd(addDays(parse(ds),-1));
+  const dr=timedDrinks(isToday?[prev,ds]:[ds]),en=day(ds).entries;
+  const untimed=en.filter(e=>!e.time).reduce((s,e)=>s+grams(drinkById(e.drinkId)),0);
+  if(!dr.length&&!untimed)return null;
+  if(!dr.length)return {max:k*untimed*BAC.def,untimed:true};
+  const last=dr[dr.length-1].t,sim=bacSim(dr,last+36*3600000);
+  let peak=[0,0],sober=null;for(const p of sim){if(p[1]>peak[1])peak=p}
+  for(const p of sim){if(p[0]>peak[0]&&p[1]<=0.005){sober=p[0];break}}
+  const at=ms=>{let v=0;for(const p of sim){if(p[0]<=ms)v=p[1];else break}return ms<dr[0].t?0:v};
+  const r={peak:peak[1],peakT:peak[0],sober,untimedG:untimed};
+  if(isToday){r.now=at(Date.now());const w=(S.body&&S.body.wake)||'05:30';const[h,m]=w.split(':').map(Number);const mo=addDays(new Date(),new Date().getHours()<h||(new Date().getHours()===h&&new Date().getMinutes()<m)?0:1);mo.setHours(h,m,0,0);r.morning=at(mo.getTime());r.morningT=w}
+  return r;
+}
+function renderBac(){
+  const box=$('bacBox'),i=bacInfo(curDay);
+  if(!i){box.classList.add('hidden');return}
+  box.classList.remove('hidden');
+  if(i.setup){box.innerHTML='<div class="small"><b>Promille schätzen?</b> Trag unter ⚙️ Mehr kurz Größe, Gewicht und Alter ein.</div>';return}
+  if(i.untimed&&i.max!=null){box.innerHTML=`<div class="small muted">Promille (ohne Uhrzeiten)</div><div class="v">bis ca. ${fmtP(i.max)}</div><div class="small muted">Höchstwert, falls alles auf einmal getrunken. Trag bei den Getränken die Uhrzeit ein, dann wird's genauer.</div>`;return}
+  const isToday=curDay===todayStr();
+  let h='';
+  if(isToday){h+=`<div class="row between"><div><div class="small muted">Jetzt ca.</div><div class="v" style="color:${i.now>=0.5?'var(--bad)':i.now>0?'var(--warn)':'var(--ok)'}">${fmtP(i.now)}</div></div><div style="text-align:right" class="small muted">Spitze ca. ${fmtP(i.peak)}<br>um ${hm(i.peakT)}</div></div>`}
+  else h+=`<div class="small muted">Promille an dem Tag</div><div class="v">Spitze ca. ${fmtP(i.peak)}</div><div class="small muted">um ${hm(i.peakT)}</div>`;
+  if(i.sober&&(!isToday||i.sober>Date.now()))h+=`<div class="small" style="margin-top:8px">Wieder bei 0,0 ‰: ca. <b>${hm(i.sober)}</b>${new Date(i.sober).getDate()!==parse(curDay).getDate()?' (nächster Tag)':''}</div>`;
+  if(isToday&&i.morning!=null)h+=`<div class="small" style="margin-top:4px">Morgen um ${i.morningT}: ca. <b style="color:${i.morning>=0.1?'var(--bad)':'var(--ok)'}">${fmtP(i.morning)}</b>${i.morning>=0.1?' – Restalkohol, Vorsicht beim Fahren!':''}</div>`;
+  if(i.untimedG)h+=`<div class="small muted" style="margin-top:4px">${fmtStd(i.untimedG)} SG ohne Uhrzeit sind nicht eingerechnet.</div>`;
+  h+=`<div class="small muted" style="margin-top:8px">Grobe Schätzung. Der Abbau schwankt (0,1–0,2 ‰/h) – tatsächlich kannst du deutlich länger drüber sein. Nie zur Entscheidung, ob du fahren darfst.</div>`;
+  box.innerHTML=h;
+}
 // Wie viel ist eine Alkoholmenge in anderen Getränken?
 const EQ=['bier05','bier033','wein','spritzer','schnaps'];
 function equiv(gr,whole){
@@ -400,9 +468,10 @@ function renderDay(){
   }).join('');
   // Einträge
   const en=day(curDay).entries;
-  $('entryList').innerHTML=en.length?en.map((e,i)=>{const dr=drinkById(e.drinkId);return `<div class="entry"><span>${esc(dr.emoji)} ${esc(dr.name)} <span class="small muted">· ${e.time||''}</span></span><button class="icon danger" data-del="${i}">✕</button></div>`}).join(''):'<div class="muted small">Noch nichts eingetragen.</div>';
+  $('entryList').innerHTML=en.length?en.map((e,i)=>{const dr=drinkById(e.drinkId);return `<div class="entry"><span>${esc(dr.emoji)} ${esc(dr.name)} </span><span class="row" style="gap:4px"><input type="time" data-time="${i}" value="${e.time||''}" title="Uhrzeit"><button class="icon danger" data-del="${i}">✕</button></span></div>`}).join(''):'<div class="muted small">Noch nichts eingetragen.</div>';
   $('dayNote').value=day(curDay).note||'';
   $('moodChips').innerHTML=MOODS.map(m=>`<button class="chip${day(curDay).mood===m?' on':''}" data-mood="${esc(m)}">${m}</button>`).join('');
+  renderBac();
   renderHeader();
 }
 function ensureDay(ds){if(!S.log[ds])S.log[ds]={entries:[],note:'',mood:null};return S.log[ds]}
@@ -414,6 +483,7 @@ $('drinkGrid').addEventListener('click',e=>{
   const st=evalDay(curDay);if(st==='bad')toast('⚠️ Damit liegst du über deinem Ziel');else toast('+1 '+drinkById(b.dataset.add).name+' ('+fmtStd(grams(drinkById(b.dataset.add)))+' SG)');
 });
 $('entryList').addEventListener('click',e=>{const b=e.target.closest('[data-del]');if(!b)return;day(curDay).entries.splice(+b.dataset.del,1);cleanDay(curDay);save();renderDay()});
+$('entryList').addEventListener('change',e=>{const i=e.target.dataset.time;if(i==null)return;day(curDay).entries[+i].time=e.target.value;save();renderBac();renderHeader()});
 $('dayNote').addEventListener('input',e=>{ensureDay(curDay).note=e.target.value;cleanDay(curDay);save()});
 $('moodChips').addEventListener('click',e=>{const b=e.target.closest('[data-mood]');if(!b)return;const d=ensureDay(curDay);d.mood=d.mood===b.dataset.mood?null:b.dataset.mood;cleanDay(curDay);save();renderDay()});
 $('prevDay').onclick=()=>{curDay=ymd(addDays(parse(curDay),-1));renderDay()};
@@ -517,7 +587,9 @@ function renderStats(){
 }
 
 // ---------- Ansicht: Mehr ----------
-function renderAdmin(){
+function renderBody(){const b=S.body||{};$('bSex').value=b.sex||'m';$('bAge').value=b.age||'';$('bHeight').value=b.height||'';$('bWeight').value=b.weight||'';$('bWake').value=b.wake||'05:30'}
+['bSex','bAge','bHeight','bWeight','bWake'].forEach(id=>$(id).addEventListener('input',()=>{S.body={sex:$('bSex').value,age:+$('bAge').value||null,height:+$('bHeight').value||null,weight:+$('bWeight').value||null,wake:$('bWake').value||'05:30'};save()}));
+function renderAdmin(){renderBody();
   $('drinkAdmin').innerHTML=S.drinks.map(d=>`<div class="entry"><span>${esc(d.emoji)} ${esc(d.name)} <span class="small muted">· ${d.ml} ml · ${d.vol}% · ${Math.round(grams(d)*10)/10} g</span></span><button class="icon" data-edit="${d.id}">✎</button></div>`).join('');
 }
 function drinkForm(d){
@@ -562,7 +634,7 @@ $('importFile').onchange=e=>{
 $('resetBtn').onclick=()=>{if(confirm('Wirklich ALLE Einträge, Ziele und Getränke löschen? Das kann nicht rückgängig gemacht werden.')){S=defaultState();save();renderAll();toast('Zurückgesetzt')}};
 
 // ---------- Navigation ----------
-function renderHeader(){$('hdrInfo').textContent=`Heute: ${fmtStd(dayGrams(todayStr()))} SG · ★ ${soberCount(todayStr().slice(0,8)+'01',ymd(addDays(new Date(),-1)))} nüchtern`}
+function renderHeader(){const bi=bacInfo(todayStr());const pr=bi&&bi.now>0.005?` · ≈${fmtP(bi.now)}`:'';$('hdrInfo').textContent=`Heute: ${fmtStd(dayGrams(todayStr()))} SG${pr} · ★ ${soberCount(todayStr().slice(0,8)+'01',ymd(addDays(new Date(),-1)))} nüchtern`}
 function show(v){
   document.querySelectorAll('main>section').forEach(s=>s.classList.add('hidden'));
   $('v-'+v).classList.remove('hidden');
@@ -573,6 +645,7 @@ function show(v){
 document.querySelector('nav').addEventListener('click',e=>{const b=e.target.closest('[data-v]');if(b){if(b.dataset.v==='heute'&&!$('v-heute').classList.contains('hidden'))curDay=todayStr();show(b.dataset.v)}});
 function renderAll(){renderDay();renderHeader()}
 renderAll();
+setInterval(()=>{if(!$('v-heute').classList.contains('hidden')&&curDay===todayStr())renderBac();renderHeader()},60000);
 (()=>{const y=ymd(addDays(new Date(),-1)),t=todayStr();if(S.cheered!==t&&isSober(y)){S.cheered=t;save();const k=soberStreak();setTimeout(()=>toast(k>1?`★ ${k} nüchterne Tage in Folge – stark! 💪`:'★ Gestern nüchtern – ein guter Tag! 💪'),400)}})();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>

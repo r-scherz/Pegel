@@ -240,6 +240,8 @@ nav button.on{color:var(--accent)}
         <div style="flex:1"><label>Größe (cm)</label><input type="number" id="bHeight" min="120" max="230" placeholder="z. B. 180"></div>
         <div style="flex:1"><label>Gewicht (kg)</label><input type="number" id="bWeight" min="35" max="250" placeholder="z. B. 80"></div>
       </div>
+      <label>Neuer Tag beginnt um (alles davor zählt zum Vorabend)</label>
+      <select id="bCut"><option value="0">00:00 Uhr</option><option value="1">01:00 Uhr</option><option value="2">02:00 Uhr</option><option value="3">03:00 Uhr</option><option value="4">04:00 Uhr</option><option value="5">05:00 Uhr</option><option value="6">06:00 Uhr</option><option value="7">07:00 Uhr</option><option value="8">08:00 Uhr</option></select>
       <label>Morgens losfahren um (für den Restalkohol-Check)</label>
       <input type="time" id="bWake" value="05:30">
       <p class="small muted">Nur eine grobe Schätzung – echte Werte schwanken stark (Essen, Trinktempo, Tagesform). Sag nie anhand der App, ob du noch fahren darfst.</p>
@@ -321,9 +323,12 @@ const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const parse=s=>{const[a,b,c]=s.split('-').map(Number);return new Date(a,b-1,c)};
 const wdIdx=d=>(d.getDay()+6)%7;
 const addDays=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x};
-const todayStr=()=>ymd(new Date());
+// Trinktag: der neue Tag beginnt erst um S.cutoff Uhr (Standard 5), Getränke nach Mitternacht zählen zum Vorabend
+const cutH=()=>(S.cutoff??5);
+const lnow=()=>new Date(Date.now()-cutH()*3600000);
+const todayStr=()=>ymd(lnow());
 let curDay=todayStr();
-let curMonth=new Date();curMonth.setDate(1);
+let curMonth=lnow();curMonth.setDate(1);
 
 // ---------- Berechnung ----------
 const drinkById=id=>S.drinks.find(d=>d.id===id)||{id,name:'Gelöscht',emoji:'❔',ml:0,vol:0};
@@ -360,7 +365,7 @@ function goalText(g){
 // Nüchterner Tag = abgeschlossener Tag (vor heute, ab Start) ohne Alkohol
 function isSober(ds){return ds>=S.start&&ds<todayStr()&&dayGrams(ds)===0}
 function soberStreak(){ // nüchterne Tage in Folge bis gestern (heute zählt mit, solange nüchtern)
-  let d=addDays(new Date(),-1),n=0;
+  let d=addDays(lnow(),-1),n=0;
   while(isSober(ymd(d))){n++;d=addDays(d,-1)}
   return n;
 }
@@ -378,7 +383,7 @@ function tbw(){const b=S.body||{};if(!b.height||!b.weight)return null;
   if(b.sex==='w')return -2.097+0.1069*b.height+0.2466*b.weight;
   if(!b.age)return null;return 2.447-0.09516*b.age+0.1074*b.height+0.3362*b.weight}
 function bacK(){const w=tbw();return w?0.8/(1.055*w):null}
-function timedDrinks(dsList){const out=[];dsList.forEach(ds=>day(ds).entries.forEach(e=>{if(e.time){const[h,m]=e.time.split(':').map(Number);const d=parse(ds);d.setHours(h,m,0,0);out.push({t:d.getTime(),g:grams(drinkById(e.drinkId))})}}));return out.sort((a,b)=>a.t-b.t)}
+function timedDrinks(dsList){const out=[];dsList.forEach(ds=>day(ds).entries.forEach(e=>{if(e.time){const[h,m]=e.time.split(':').map(Number);const d=parse(ds);d.setHours(h,m,0,0);if(h<cutH())d.setDate(d.getDate()+1);out.push({t:d.getTime(),g:grams(drinkById(e.drinkId))})}}));return out.sort((a,b)=>a.t-b.t)}
 // Rechnet ereignisbasiert: jedes Getränk zählt sofort voll, dann linearer Abbau
 const ELIM_MS=BAC.elimH/3600000;
 function bacAt(dr,ms){const k=bacK();let lv=0,pt=null;
@@ -422,7 +427,7 @@ function renderBac(){
     h+=`<div class="small muted">Promille an dem Tag</div>`}
   if(!isToday)h+=`<div class="v">Spitze ca. ${fmtP(i.peak)}</div><div class="small muted">um ${hm(i.peakT)}</div>`;
   if(i.sober&&(!isToday||i.sober>Date.now()))h+=`<div class="small" style="margin-top:8px">Wieder bei 0,0 ‰: ca. <b>${hm(i.sober)}</b>${new Date(i.sober).getDate()!==parse(curDay).getDate()?' (nächster Tag)':''}</div>`;
-  if(isToday&&i.morning!=null)h+=`<div class="small" style="margin-top:4px">Morgen um ${i.morningT}: ca. <b style="color:${i.morning>=0.1?'var(--bad)':'var(--ok)'}">${fmtP(i.morning)}</b>${i.morning>=0.1?' – Restalkohol, Vorsicht beim Fahren!':''}</div>`;
+  if(isToday&&i.morning!=null)h+=`<div class="small" style="margin-top:4px">Bei Abfahrt um ${i.morningT}: ca. <b style="color:${i.morning>=0.1?'var(--bad)':'var(--ok)'}">${fmtP(i.morning)}</b>${i.morning>=0.1?' – Restalkohol, Vorsicht beim Fahren!':''}</div>`;
   if(i.untimedG)h+=`<div class="small muted" style="margin-top:4px">${fmtStd(i.untimedG)} SG ohne Uhrzeit sind nicht eingerechnet.</div>`;
   h+=`<div class="small muted" style="margin-top:8px">Grobe Schätzung – der Körper nimmt den Alkohol erst in ca. 30–60 min ganz auf. Der Abbau schwankt (0,1–0,2 ‰/h) – tatsächlich kannst du deutlich länger drüber sein. Nie zur Entscheidung, ob du fahren darfst.</div>`;
   box.innerHTML=h;
@@ -463,7 +468,7 @@ function renderDay(){
     else if(left>=-0.5)rest='<b>Ziel genau erreicht.</b> Ab jetzt wäre es drüber.';
     else rest=`<b>Über dem Ziel:</b> +${fmtStd(-left)} Standardgl. (≈ ${equiv(-left,false).slice(0,2).join(' / ')})`;
   }
-  if(n===0&&isSober(curDay))rest=`<b style="color:var(--accent)">★ Erfolg!</b> Ein nüchterner Tag – jeder nüchterne Tag ist ein guter Tag. 💪${soberStreak()>1&&curDay===ymd(addDays(new Date(),-1))?` Das ist schon dein ${soberStreak()}. nüchterner Tag in Folge.`:''}`;
+  if(n===0&&isSober(curDay))rest=`<b style="color:var(--accent)">★ Erfolg!</b> Ein nüchterner Tag – jeder nüchterne Tag ist ein guter Tag. 💪${soberStreak()>1&&curDay===ymd(addDays(lnow(),-1))?` Das ist schon dein ${soberStreak()}. nüchterner Tag in Folge.`:''}`;
   else if(n===0&&curDay===t&&soberStreak()>0)rest=`<b>${soberStreak()===1?'Gestern nüchtern':soberStreak()+' nüchterne Tage in Folge'}</b> – bleib heute dabei und es werden ${soberStreak()+1}. 💪`;
   $('dayRest').innerHTML=rest;$('dayRest').classList.toggle('hidden',!rest);
   if(g.mode==='max'){bw.classList.remove('hidden');const p=gg>0?Math.min(100,gr/gg*100):(gr>0?100:0);b.style.width=p+'%';b.style.background=st==='bad'?'var(--bad)':(p>=99?'var(--warn)':'var(--ok)')}
@@ -558,17 +563,17 @@ $('weekMax').oninput=e=>{S.week.max=e.target.value===''?null:+e.target.value;sav
 $('weekFree').oninput=e=>{S.week.free=e.target.value===''?null:+e.target.value;save()};
 
 // ---------- Ansicht: Statistik ----------
-function weekRange(){const t=new Date();const mon=addDays(t,-wdIdx(t));return [...Array(7)].map((_,i)=>ymd(addDays(mon,i)))}
+function weekRange(){const t=lnow();const mon=addDays(t,-wdIdx(t));return [...Array(7)].map((_,i)=>ymd(addDays(mon,i)))}
 function streak(){
   // aufeinanderfolgende Tage mit eingehaltenem Ziel bzw. alkoholfrei (bis gestern; heute zählt mit, wenn eingehalten)
-  let d=new Date(),n=0;
+  let d=lnow(),n=0;
   const st0=evalDay(ymd(d));if(st0==='bad'||st0==='neutral')d=addDays(d,-1);
   const firstLog=Object.keys(S.log).sort()[0];
   for(let i=0;i<3650;i++){const ds=ymd(d);if(firstLog&&ds<firstLog)break;if(!firstLog)break;const st=evalDay(ds);if(st==='ok'||st==='free'){n++;d=addDays(d,-1)}else break}
   return n;
 }
 function renderStats(){
-  const t0=todayStr(),mStart=t0.slice(0,8)+'01',y=ymd(addDays(new Date(),-1));
+  const t0=todayStr(),mStart=t0.slice(0,8)+'01',y=ymd(addDays(lnow(),-1));
   const wk0=weekRange()[0];
   $('soberStats').innerHTML=`<div class="stat"><b style="color:var(--accent)">${soberStreak()}</b><span>in Folge (aktuell)</span></div><div class="stat"><b>${soberBest()}</b><span>längste Serie</span></div><div class="stat"><b>${soberCount(wk0,y)}</b><span>diese Woche</span></div><div class="stat"><b>${soberCount(mStart,y)}</b><span>diesen Monat · ${soberCount(S.start,y)} gesamt</span></div>`;
   const t=todayStr(),wk=weekRange().filter(d=>d<=t);
@@ -580,12 +585,12 @@ function renderStats(){
   const wPlan=wk.reduce((s,d)=>s+goalGrams(goalFor(d)),0);
   $('weekStats').innerHTML=`<div class="stat"><b style="color:${overWeek?'var(--bad)':'inherit'}">${fmtStd(wGr)}${wkMaxTxt}</b><span>Standardgläser (${wTot} Getränke)</span></div><div class="stat"><b>${fmtStd(wPlan)}</b><span>laut Tageszielen bis heute erlaubt</span></div><div class="stat"><b>${wFree}</b><span>★ nüchterne Tage${freeTxt}</span></div><div class="stat"><b>${wOk}/${wk.length}</b><span>Tagesziel eingehalten</span></div>`;
   // 14 Tage
-  const days=[...Array(14)].map((_,i)=>ymd(addDays(new Date(),i-13)));
+  const days=[...Array(14)].map((_,i)=>ymd(addDays(lnow(),i-13)));
   const mx=Math.max(1,...days.map(dayGrams));
   const col={ok:'var(--ok)',bad:'var(--bad)',free:'var(--free)',neutral:'var(--warn)'};
   $('chart14').innerHTML=days.map(d=>{const n=dayCount(d),g2=dayGrams(d);return `<div class="col" title="${d}: ${fmtStd(g2)} SG"><div style="height:${g2/mx*100}%;background:${n?col[evalDay(d)]:'var(--card2)'}"></div><span>${WD[wdIdx(parse(d))][0]}</span></div>`}).join('');
   // nach Typ
-  const cnt={};for(let i=0;i<30;i++){const ds=ymd(addDays(new Date(),-i));day(ds).entries.forEach(e=>cnt[e.drinkId]=(cnt[e.drinkId]||0)+1)}
+  const cnt={};for(let i=0;i<30;i++){const ds=ymd(addDays(lnow(),-i));day(ds).entries.forEach(e=>cnt[e.drinkId]=(cnt[e.drinkId]||0)+1)}
   const arr=Object.entries(cnt).sort((a,b)=>b[1]-a[1]),top=arr.length?arr[0][1]:1;
   $('byType').innerHTML=arr.length?arr.map(([id,n])=>{const d=drinkById(id);return `<div style="margin:8px 0"><div class="row between small"><span>${esc(d.emoji)} ${esc(d.name)}</span><b>${n}×</b></div><div class="bar" style="margin-top:4px"><div style="width:${n/top*100}%;background:var(--accent)"></div></div></div>`}).join(''):'<div class="small muted">Noch keine Daten.</div>';
   // gesamt
@@ -596,7 +601,8 @@ function renderStats(){
 }
 
 // ---------- Ansicht: Mehr ----------
-function renderBody(){const b=S.body||{};$('bSex').value=b.sex||'m';$('bAge').value=b.age||'';$('bHeight').value=b.height||'';$('bWeight').value=b.weight||'';$('bWake').value=b.wake||'05:30'}
+function renderBody(){const b=S.body||{};$('bSex').value=b.sex||'m';$('bAge').value=b.age||'';$('bHeight').value=b.height||'';$('bWeight').value=b.weight||'';$('bWake').value=b.wake||'05:30';$('bCut').value=String(cutH())}
+$('bCut').addEventListener('change',e=>{S.cutoff=+e.target.value;save();lastToday=todayStr();curDay=todayStr();renderHeader();toast('Neuer Tag beginnt jetzt um '+e.target.value.padStart(2,'0')+':00')});
 ['bSex','bAge','bHeight','bWeight','bWake'].forEach(id=>$(id).addEventListener('input',()=>{S.body={sex:$('bSex').value,age:+$('bAge').value||null,height:+$('bHeight').value||null,weight:+$('bWeight').value||null,wake:$('bWake').value||'05:30'};save()}));
 function renderAdmin(){renderBody();
   $('drinkAdmin').innerHTML=S.drinks.map(d=>`<div class="entry"><span>${esc(d.emoji)} ${esc(d.name)} <span class="small muted">· ${d.ml} ml · ${d.vol}% · ${Math.round(grams(d)*10)/10} g</span></span><button class="icon" data-edit="${d.id}">✎</button></div>`).join('');
@@ -656,13 +662,13 @@ function renderAll(){renderDay();renderHeader()}
 renderAll();
 let lastToday=todayStr();
 function checkDay(){const t=todayStr();
-  if(t!==lastToday){if(curDay===lastToday||curDay>t)curDay=t;lastToday=t;curMonth=new Date();curMonth.setDate(1);
+  if(t!==lastToday){if(curDay===lastToday||curDay>t)curDay=t;lastToday=t;curMonth=lnow();curMonth.setDate(1);
     const v=document.querySelector('nav button.on').dataset.v;show(v);return}
   if(!$('v-heute').classList.contains('hidden'))renderBac();renderHeader()}
 setInterval(checkDay,60000);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkDay()});
 window.addEventListener('pageshow',checkDay);window.addEventListener('focus',checkDay);
-(()=>{const y=ymd(addDays(new Date(),-1)),t=todayStr();if(S.cheered!==t&&isSober(y)){S.cheered=t;save();const k=soberStreak();setTimeout(()=>toast(k>1?`★ ${k} nüchterne Tage in Folge – stark! 💪`:'★ Gestern nüchtern – ein guter Tag! 💪'),400)}})();
+(()=>{const y=ymd(addDays(lnow(),-1)),t=todayStr();if(S.cheered!==t&&isSober(y)){S.cheered=t;save();const k=soberStreak();setTimeout(()=>toast(k>1?`★ ${k} nüchterne Tage in Folge – stark! 💪`:'★ Gestern nüchtern – ein guter Tag! 💪'),400)}})();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
 </body>

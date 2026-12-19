@@ -372,42 +372,47 @@ function soberBest(){
 function soberCount(from,to){let n=0,d=parse(from);while(ymd(d)<=to){if(isSober(ymd(d)))n++;d=addDays(d,1)}return n}
 // ---------- Promille-Schätzung ----------
 // Widmark mit Körperwasser (TBW) nach Watson: BAK[‰] = 0,8 × A[g] / (1,055 × TBW[l])
-// Annahmen: 10 % Resorptionsdefizit, Aufnahme über 30 min, Abbau 0,15 ‰/h
-const BAC={def:0.9,absMin:30,elimH:0.15};
+// Annahmen: 10 % Resorptionsdefizit, Getränk zählt sofort, Abbau 0,15 ‰/h
+const BAC={def:0.9,elimH:0.15};
 function tbw(){const b=S.body||{};if(!b.height||!b.weight)return null;
   if(b.sex==='w')return -2.097+0.1069*b.height+0.2466*b.weight;
   if(!b.age)return null;return 2.447-0.09516*b.age+0.1074*b.height+0.3362*b.weight}
 function bacK(){const w=tbw();return w?0.8/(1.055*w):null}
 function timedDrinks(dsList){const out=[];dsList.forEach(ds=>day(ds).entries.forEach(e=>{if(e.time){const[h,m]=e.time.split(':').map(Number);const d=parse(ds);d.setHours(h,m,0,0);out.push({t:d.getTime(),g:grams(drinkById(e.drinkId))})}}));return out.sort((a,b)=>a.t-b.t)}
-// Simuliert den Verlauf in 5-Minuten-Schritten; liefert Werte bis 'to'
-function bacSim(dr,to){const k=bacK();if(!k||!dr.length)return [];
-  const st=5*60000,ab=BAC.absMin*60000,el=BAC.elimH/12;let lv=0,out=[];
-  for(let t=dr[0].t;t<=to;t+=st){let add=0;
-    for(const d of dr){const a=Math.max(d.t,t-st),b=Math.min(d.t+ab,t);if(b>a)add+=d.g*BAC.def*(b-a)/ab}
-    lv=Math.max(0,lv+k*add-el);out.push([t,lv])}
-  return out}
+// Rechnet ereignisbasiert: jedes Getränk zählt sofort voll, dann linearer Abbau
+const ELIM_MS=BAC.elimH/3600000;
+function bacAt(dr,ms){const k=bacK();let lv=0,pt=null;
+  for(const d of dr){if(d.t>ms)break;if(pt!=null)lv=Math.max(0,lv-ELIM_MS*(d.t-pt));lv+=k*d.g*BAC.def;pt=d.t}
+  return pt==null?0:Math.max(0,lv-ELIM_MS*(ms-pt))}
 const fmtP=x=>(Math.round(x*100)/100).toLocaleString('de-AT',{minimumFractionDigits:2,maximumFractionDigits:2})+' ‰';
 const hm=ms=>{const d=new Date(ms);return pad(d.getHours())+':'+pad(d.getMinutes())};
-function bacInfo(ds){ // für einen Tag (heute: live, sonst Verlauf des Tages)
+function bacInfo(ds){ // heute: live (inkl. Vortag), sonst Verlauf des Tages
   const k=bacK();if(!k)return {setup:true};
   const isToday=ds===todayStr(),prev=ymd(addDays(parse(ds),-1));
   const dr=timedDrinks(isToday?[prev,ds]:[ds]),en=day(ds).entries;
   const untimed=en.filter(e=>!e.time).reduce((s,e)=>s+grams(drinkById(e.drinkId)),0);
   if(!dr.length&&!untimed)return null;
   if(!dr.length)return {max:k*untimed*BAC.def,untimed:true};
-  const last=dr[dr.length-1].t,sim=bacSim(dr,last+36*3600000);
-  let peak=[0,0],sober=null;for(const p of sim){if(p[1]>peak[1])peak=p}
-  for(const p of sim){if(p[0]>peak[0]&&p[1]<=0.005){sober=p[0];break}}
-  const at=ms=>{let v=0;for(const p of sim){if(p[0]<=ms)v=p[1];else break}return ms<dr[0].t?0:v};
-  const r={peak:peak[1],peakT:peak[0],sober,untimedG:untimed};
-  if(isToday){r.now=at(Date.now());const w=(S.body&&S.body.wake)||'05:30';const[h,m]=w.split(':').map(Number);const mo=addDays(new Date(),new Date().getHours()<h||(new Date().getHours()===h&&new Date().getMinutes()<m)?0:1);mo.setHours(h,m,0,0);r.morning=at(mo.getTime());r.morningT=w}
+  let peak=0,peakT=dr[0].t;for(const d of dr){const v=bacAt(dr,d.t);if(v>peak){peak=v;peakT=d.t}}
+  const last=dr[dr.length-1].t,lvLast=bacAt(dr,last),sober=last+lvLast/ELIM_MS;
+  const r={peak,peakT,sober,untimedG:untimed};
+  if(isToday){const now=Date.now();r.now=bacAt(dr,now);
+    const w=(S.body&&S.body.wake)||'05:30';const[h,m]=w.split(':').map(Number);const n=new Date();
+    const mo=addDays(n,(n.getHours()*60+n.getMinutes()<h*60+m)?0:1);mo.setHours(h,m,0,0);r.morning=bacAt(dr,mo.getTime());r.morningT=w}
   return r;
 }
 function renderBac(){
   const box=$('bacBox'),i=bacInfo(curDay);
   if(!i){box.classList.add('hidden');return}
   box.classList.remove('hidden');
-  if(i.setup){box.innerHTML='<div class="small"><b>Promille schätzen?</b> Trag unter ⚙️ Mehr kurz Größe, Gewicht und Alter ein.</div>';return}
+  if(i.setup){const b=S.body||{};box.innerHTML=`<div class="small"><b>Promille berechnen:</b> Einmal deine Daten eintragen.</div>
+    <div class="row" style="margin-top:8px"><select id="qSex" style="flex:1"><option value="m"${b.sex!=='w'?' selected':''}>Mann</option><option value="w"${b.sex==='w'?' selected':''}>Frau</option></select><input id="qAge" type="number" inputmode="numeric" placeholder="Alter" value="${b.age||''}" style="flex:1"></div>
+    <div class="row" style="margin-top:8px"><input id="qH" type="number" inputmode="numeric" placeholder="Größe cm" value="${b.height||''}" style="flex:1"><input id="qW" type="number" inputmode="decimal" placeholder="Gewicht kg" value="${b.weight||''}" style="flex:1"></div>
+    <button class="primary" id="qSave" style="margin-top:8px;width:100%">Speichern & berechnen</button>`;
+    $('qSave').onclick=()=>{const nb={sex:$('qSex').value,age:+$('qAge').value||null,height:+$('qH').value||null,weight:+String($('qW').value).replace(',','.')||null,wake:(S.body&&S.body.wake)||'05:30'};
+      if(!nb.height||!nb.weight||(nb.sex==='m'&&!nb.age)){toast('Bitte Größe, Gewicht'+(nb.sex==='m'?' und Alter':'')+' eintragen');return}
+      S.body=nb;save();renderDay();toast('Gespeichert – Promille wird jetzt berechnet')};
+    return}
   if(i.untimed&&i.max!=null){box.innerHTML=`<div class="small muted">Promille (ohne Uhrzeiten)</div><div class="v">bis ca. ${fmtP(i.max)}</div><div class="small muted">Höchstwert, falls alles auf einmal getrunken. Trag bei den Getränken die Uhrzeit ein, dann wird's genauer.</div>`;return}
   const isToday=curDay===todayStr();
   let h='';
@@ -416,7 +421,7 @@ function renderBac(){
   if(i.sober&&(!isToday||i.sober>Date.now()))h+=`<div class="small" style="margin-top:8px">Wieder bei 0,0 ‰: ca. <b>${hm(i.sober)}</b>${new Date(i.sober).getDate()!==parse(curDay).getDate()?' (nächster Tag)':''}</div>`;
   if(isToday&&i.morning!=null)h+=`<div class="small" style="margin-top:4px">Morgen um ${i.morningT}: ca. <b style="color:${i.morning>=0.1?'var(--bad)':'var(--ok)'}">${fmtP(i.morning)}</b>${i.morning>=0.1?' – Restalkohol, Vorsicht beim Fahren!':''}</div>`;
   if(i.untimedG)h+=`<div class="small muted" style="margin-top:4px">${fmtStd(i.untimedG)} SG ohne Uhrzeit sind nicht eingerechnet.</div>`;
-  h+=`<div class="small muted" style="margin-top:8px">Grobe Schätzung. Der Abbau schwankt (0,1–0,2 ‰/h) – tatsächlich kannst du deutlich länger drüber sein. Nie zur Entscheidung, ob du fahren darfst.</div>`;
+  h+=`<div class="small muted" style="margin-top:8px">Grobe Schätzung – der Körper nimmt den Alkohol erst in ca. 30–60 min ganz auf. Der Abbau schwankt (0,1–0,2 ‰/h) – tatsächlich kannst du deutlich länger drüber sein. Nie zur Entscheidung, ob du fahren darfst.</div>`;
   box.innerHTML=h;
 }
 // Wie viel ist eine Alkoholmenge in anderen Getränken?
